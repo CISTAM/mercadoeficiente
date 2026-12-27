@@ -2,15 +2,24 @@
 // las compras abiertas y devuelve los ítems con su calce, las facetas contadas
 // y el historial del proveedor.
 //
-// Es la réplica de `GET /api/v1/company/opportunities` de oferente.cl, con dos
-// diferencias deliberadas: no hay cuenta (el perfil llega en la consulta) y
-// cada número viene con su porqué, así que el calce se puede auditar en
-// pantalla en vez de creerle.
+// Es la réplica de `GET /api/v1/company/opportunities` de oferente.cl, con tres
+// diferencias deliberadas: no hay cuenta (el perfil llega en la consulta), cada
+// número viene con su porqué —así que el calce se puede auditar en pantalla en
+// vez de creerle— y la lista trae las dos familias, licitaciones y Compra Ágil,
+// mientras que oferente solo cubre Compra Ágil.
+//
+// Las dos familias viven en tablas distintas y se consultan por separado, porque
+// no son la misma cosa con otro nombre: una licitación recibe ofertas, dura
+// meses, tiene etapas y publica un monto estimado; una compra ágil recibe
+// cotizaciones, dura días, va por llamados y publica un tope de gasto. Cada
+// `ItemLista` dice de cuál se trata y qué campos le corresponden, y los que no
+// aplican vienen en `null` en vez de rellenarse con el equivalente más parecido.
 import { calcular, conviene as calcularConviene, type AporteParte, type CompraParaCalce } from "./calce.ts";
 import type { Sql } from "./db.ts";
 import { diaChile, ZONA_CHILE } from "./fechas.ts";
 import type { PerfilLocal } from "./perfil.ts";
 import { MINIMO_OBSERVACIONES } from "./producto.ts";
+import { nombreRegion } from "./regiones.ts";
 
 export const POR_PAGINA_LISTA = 20;
 /** Tope de `porPagina`, el mismo que declara oferente.cl en su `per_page`. */
@@ -34,11 +43,25 @@ export type Cierre = (typeof CIERRES)[number];
 export const ESTADOS_LISTA = ["abiertas", "todas"] as const;
 export type EstadoLista = (typeof ESTADOS_LISTA)[number];
 
+/**
+ * Las dos familias de compra que entran en la lista. Son tablas distintas y
+ * procesos distintos —una licitación dura meses y recibe ofertas; una compra
+ * ágil dura días y recibe cotizaciones— así que la fila dice cuál es cuál en
+ * vez de mezclarlas en un solo molde.
+ */
+export const TIPOS_COMPRA = ["licitacion", "compra-agil"] as const;
+export type TipoCompra = (typeof TIPOS_COMPRA)[number];
+
+export const TIPOS_FILTRO = ["todas", ...TIPOS_COMPRA] as const;
+export type TipoFiltro = (typeof TIPOS_FILTRO)[number];
+
 export type FiltrosLista = {
   /** Palabra suelta de esta búsqueda, aparte de las del perfil. */
   q?: string;
   cierre?: Cierre;
   estado: EstadoLista;
+  /** Qué familia mostrar: las dos, solo licitaciones o solo Compra Ágil. */
+  tipo: TipoFiltro;
   /** Calce mínimo para entrar en la lista, 0 a 100. */
   minCalce: number;
   orden: OrdenLista;
@@ -51,6 +74,7 @@ export type ErrorParametro = { parametro: string; valor: string; esperado: strin
 
 export const FILTROS_POR_DEFECTO: FiltrosLista = {
   estado: "abiertas",
+  tipo: "todas",
   minCalce: 0,
   orden: "calce",
   pagina: 1,
@@ -86,6 +110,13 @@ export function filtrosDeLista(q: URLSearchParams): { filtros: FiltrosLista; err
     const valido = ESTADOS_LISTA.find((e) => e === estado);
     if (valido) filtros.estado = valido;
     else errores.push({ parametro: "estado", valor: estado, esperado: ESTADOS_LISTA.join(" | ") });
+  }
+
+  const tipo = q.get("tipo");
+  if (tipo) {
+    const valido = TIPOS_FILTRO.find((t) => t === tipo);
+    if (valido) filtros.tipo = valido;
+    else errores.push({ parametro: "tipo", valor: tipo, esperado: TIPOS_FILTRO.join(" | ") });
   }
 
   const orden = q.get("orden");
@@ -173,6 +204,7 @@ type FilaCruda = {
   moneda: string | null;
   fecha_publicacion: Date | null;
   fecha_cierre: Date | null;
+  detalle_en: Date | null;
   rubros: string[];
   /** Historia del organismo en los productos de esta compra. */
   ofertas: number;
@@ -180,7 +212,28 @@ type FilaCruda = {
   adjudicado: string | null;
 };
 
+/** Lo que devuelve la consulta de compras ágiles abiertas. */
+type FilaCrudaCA = {
+  codigo: string;
+  nombre: string;
+  descripcion: string | null;
+  estado: string | null;
+  organismo_nombre: string | null;
+  organismo_rut: string | null;
+  region: string | null;
+  monto_disponible: string | null;
+  moneda: string | null;
+  llamado: number | null;
+  total_ofertas: number | null;
+  plazo_entrega_dias: number | null;
+  fecha_publicacion: Date | null;
+  fecha_cierre: Date | null;
+  detalle_en: Date | null;
+  rubros: string[];
+};
+
 export type ItemLista = {
+  tipo: TipoCompra;
   codigo: string;
   nombre: string;
   estado: string | null;
@@ -188,8 +241,19 @@ export type ItemLista = {
   organismoCodigo: string | null;
   region: string | null;
   comuna: string | null;
-  /** Texto, no número: `numeric` de Postgres no cabe en un `double`. */
+  /**
+   * Monto estimado de una licitación. Texto, no número: `numeric` de Postgres
+   * no cabe en un `double`. En una compra ágil siempre es `null`, porque lo que
+   * publica es un tope y no un estimado; ese va en `montoDisponible`.
+   */
   montoEstimado: string | null;
+  /**
+   * Tope de gasto de una compra ágil: el organismo declara hasta cuánto puede
+   * gastar y lo adjudicado suele ser menos. En una licitación siempre es
+   * `null`. Son dos campos y no uno a propósito: llamarlos igual haría pasar un
+   * techo por una expectativa, que es justo lo que no queremos decir.
+   */
+  montoDisponible: string | null;
   moneda: string | null;
   /** ISO 8601 en UTC. */
   cierre: string | null;
@@ -211,7 +275,35 @@ export type ItemLista = {
   conviene: number;
   /** Cuántas ofertas históricas respaldan los dos números de arriba. */
   observaciones: number;
-  url: string;
+  /**
+   * Cotizaciones que esa compra ágil ya recibió. No es lo mismo que
+   * `oferentesEsperados`: esto pasó de verdad y aquello es una expectativa
+   * histórica. En una licitación es `null`, porque la API no publica cuántas
+   * ofertas lleva una licitación abierta.
+   */
+  cotizaciones: number | null;
+  /**
+   * Llamado vigente de una compra ágil: 1 el primero, 2 el segundo, que se abre
+   * cuando el primero cierra sin cotizaciones suficientes. Un segundo llamado
+   * es una buena noticia para quien cotiza, así que se muestra. `null` en una
+   * licitación, que tiene etapas y no llamados.
+   */
+  llamado: number | null;
+  /** Días de plazo de entrega que exige la compra ágil, si los declara. */
+  plazoEntregaDias: number | null;
+  /**
+   * `true` cuando todavía no tenemos su detalle, así que de esta compra solo
+   * conocemos lo que trae el listado: sin descripción y sin productos. El calce
+   * entonces mira solo el nombre, y eso se dice al abrir el porqué en vez de
+   * dejar que un calce bajo parezca un juicio sobre la compra.
+   */
+  detallePendiente: boolean;
+  /**
+   * Nuestra ficha, cuando la hay. Una compra ágil todavía no tiene página
+   * propia (`/compra-agil/[codigo]` es el paso 8 de la Fase 6), así que viene
+   * `null` y la fila no finge un enlace que llevaría a un 404.
+   */
+  url: string | null;
 };
 
 export type Opcion = { valor: string; etiqueta: string; cantidad: number };
@@ -222,6 +314,8 @@ export type Facetas = {
   organismos: Opcion[];
   cierre: Opcion[];
   calce: Opcion[];
+  /** Cuántas hay de cada familia entre las que calzaron. */
+  tipo: Opcion[];
 };
 
 export type RespuestaLista = {
@@ -261,6 +355,54 @@ function contar(valores: { valor: string; etiqueta: string }[]): Opcion[] {
   return [...mapa.values()].sort((a, b) => b.cantidad - a.cantidad || a.etiqueta.localeCompare(b.etiqueta, "es"));
 }
 
+/** El monto con el que entra al orden por monto: el que publique su familia. */
+export function montoDeOrden(i: ItemLista): number {
+  return Number(i.montoEstimado ?? i.montoDisponible ?? 0);
+}
+
+/**
+ * Contra cuántos compite, en lo que cada familia publica: una licitación
+ * entrega cuántos suelen ofertar y una compra ágil cuántos ya cotizaron.
+ * `null` cuando no hay ninguno de los dos.
+ */
+export function competenciaDeOrden(i: ItemLista): number | null {
+  return i.oferentesEsperados ?? i.cotizaciones;
+}
+
+/** Cómo se llama cada familia en pantalla. */
+export const NOMBRE_TIPO: Record<TipoCompra, string> = {
+  licitacion: "Licitación",
+  "compra-agil": "Compra Ágil",
+};
+
+/**
+ * Cómo se escribe en pantalla el estado de una compra ágil. La API v2 los
+ * entrega en minúsculas y con guion bajo ("proveedor_seleccionado") y la v1
+ * entrega los suyos ya capitalizados ("Publicada"), así que sin esto las dos
+ * familias se verían distintas en la misma lista por una diferencia que es solo
+ * de formato, y la etiqueta verde de "Publicada" no se pintaría.
+ *
+ * Los códigos los define `ESTADOS_CA` en lib/compraAgil.ts, que es un módulo de
+ * servidor y no se importa acá para no arrastrarlo al navegador; que no se
+ * desincronicen lo vigila una prueba en tests/lista.test.ts.
+ */
+export const GLOSA_ESTADO_CA: Record<string, string> = {
+  publicada: "Publicada",
+  cerrada: "Cerrada",
+  desierta: "Desierta",
+  cancelada: "Cancelada",
+  proveedor_seleccionado: "Proveedor seleccionado",
+};
+
+/**
+ * El estado de una compra ágil tal como se muestra. Uno que no conocemos se
+ * devuelve como vino: inventarle un nombre escondería que la fuente cambió.
+ */
+export function glosaEstadoCA(estado: string | null | undefined): string | null {
+  if (!estado) return null;
+  return GLOSA_ESTADO_CA[estado] ?? estado;
+}
+
 /** Días desde hoy (hora de Chile) que abarca cada valor de `cierre`. */
 const DIAS_CIERRE: Record<Cierre, number> = { hoy: 0, manana: 1, semana: 7 };
 
@@ -291,6 +433,7 @@ export async function armarLista(
   const avisos: string[] = [];
   const consultaPalabras = consultaDePalabras(perfil.palabras);
   const rubros = perfil.rubros;
+  const quiere = (t: TipoCompra) => filtros.tipo === "todas" || filtros.tipo === t;
 
   const condiciones = [
     filtros.estado !== "todas" ? sql`l.codigo_estado = 5 and (l.fecha_cierre is null or l.fecha_cierre > now())` : null,
@@ -314,10 +457,34 @@ export async function armarLista(
 
   const where = condiciones.reduce((acc, c, i) => (i === 0 ? sql`where ${c}` : sql`${acc} and ${c}`), sql``);
 
-  const crudas = await sql<FilaCruda[]>`
+  // Las mismas reglas, sobre la otra tabla. No es un `union` en SQL a propósito:
+  // las dos tablas no tienen las mismas columnas (acá hay llamado, cotizaciones
+  // y un tope de gasto; allá etapa, monto estimado y el cruce con los agregados
+  // históricos), así que juntarlas en una sola consulta obligaría a rellenar
+  // media docena de `null` y a leer después qué era cada fila. Son dos
+  // consultas, una tras otra, y se juntan ya convertidas en `ItemLista`.
+  const condicionesCA = [
+    filtros.estado !== "todas" ? sql`c.estado = 'publicada' and (c.fecha_cierre is null or c.fecha_cierre > now())` : null,
+    filtros.q ? sql`c.busqueda @@ websearch_to_tsquery('es_sin_tildes', ${filtros.q})` : null,
+    filtros.cierre
+      ? sql`c.fecha_cierre is not null and c.fecha_cierre < (((now() at time zone ${ZONA_CHILE})::date + ${DIAS_CIERRE[filtros.cierre] + 1}::int)::timestamp at time zone ${ZONA_CHILE})`
+      : null,
+    consultaPalabras && rubros.length > 0
+      ? sql`(c.busqueda @@ websearch_to_tsquery('es_sin_tildes', ${consultaPalabras}) or exists (select 1 from compras_agiles_productos p where p.codigo_compra = c.codigo and left(p.codigo_producto, 2) = any(${rubros}::text[])))`
+      : consultaPalabras
+        ? sql`c.busqueda @@ websearch_to_tsquery('es_sin_tildes', ${consultaPalabras})`
+        : rubros.length > 0
+          ? sql`exists (select 1 from compras_agiles_productos p where p.codigo_compra = c.codigo and left(p.codigo_producto, 2) = any(${rubros}::text[]))`
+          : null,
+  ].filter((c) => c !== null);
+
+  const whereCA = condicionesCA.reduce((acc, c, i) => (i === 0 ? sql`where ${c}` : sql`${acc} and ${c}`), sql``);
+
+  const crudas = quiere("licitacion")
+    ? await sql<FilaCruda[]>`
     select l.codigo, l.nombre, l.descripcion, l.estado, l.organismo_codigo, l.organismo_nombre,
            l.region, l.comuna, l.monto_estimado::text as monto_estimado, l.moneda,
-           l.fecha_publicacion, l.fecha_cierre,
+           l.fecha_publicacion, l.fecha_cierre, l.detalle_en,
            coalesce((select array_agg(distinct left(i.codigo_producto, 2))
                      from items i
                      where i.codigo_licitacion = l.codigo and i.codigo_producto ~ '^[0-9]{2}'), '{}') as rubros,
@@ -333,14 +500,40 @@ export async function armarLista(
     ) h on true
     ${where}
     order by l.fecha_cierre asc nulls last, l.codigo
-    limit ${TOPE_CANDIDATOS}`;
+    limit ${TOPE_CANDIDATOS}`
+    : [];
 
-  const [{ total }] = await sql<{ total: number }[]>`select count(*)::int as total from licitaciones l ${where}`;
+  const totalLicitaciones = quiere("licitacion")
+    ? (await sql<{ total: number }[]>`select count(*)::int as total from licitaciones l ${where}`)[0].total
+    : 0;
 
-  const truncado = crudas.length >= TOPE_CANDIDATOS && total > crudas.length;
+  const crudasCA = quiere("compra-agil")
+    ? await sql<FilaCrudaCA[]>`
+    select c.codigo, c.nombre, c.descripcion, c.estado, c.organismo_nombre, c.organismo_rut,
+           c.region, c.monto_disponible::text as monto_disponible, c.moneda, c.llamado,
+           c.total_ofertas, c.plazo_entrega_dias, c.fecha_publicacion, c.fecha_cierre, c.detalle_en,
+           coalesce((select array_agg(distinct left(p.codigo_producto, 2))
+                     from compras_agiles_productos p
+                     where p.codigo_compra = c.codigo and p.codigo_producto ~ '^[0-9]{2}'), '{}') as rubros
+    from compras_agiles c
+    ${whereCA}
+    order by c.fecha_cierre asc nulls last, c.codigo
+    limit ${TOPE_CANDIDATOS}`
+    : [];
+
+  const totalComprasAgiles = quiere("compra-agil")
+    ? (await sql<{ total: number }[]>`select count(*)::int as total from compras_agiles c ${whereCA}`)[0].total
+    : 0;
+
+  const total = totalLicitaciones + totalComprasAgiles;
+  // El tope se aplica a cada familia por separado, porque son dos consultas.
+  // Se avisa si cualquiera de las dos quedó cortada.
+  const truncado =
+    (crudas.length >= TOPE_CANDIDATOS && totalLicitaciones > crudas.length) ||
+    (crudasCA.length >= TOPE_CANDIDATOS && totalComprasAgiles > crudasCA.length);
   if (truncado) {
     avisos.push(
-      `Hay ${total.toLocaleString("es-CL")} compras que pasan tus filtros y se puntuaron las ${TOPE_CANDIDATOS.toLocaleString("es-CL")} que cierran antes. Afina tus palabras o filtra por cierre para no dejar nada fuera.`,
+      `Hay ${total.toLocaleString("es-CL")} compras que pasan tus filtros y se puntuaron las ${TOPE_CANDIDATOS.toLocaleString("es-CL")} que cierran antes de cada tipo. Afina tus palabras o filtra por cierre para no dejar nada fuera.`,
     );
   }
 
@@ -355,7 +548,7 @@ export async function armarLista(
       descripcion: f.descripcion,
       rubros: f.rubros ?? [],
       region: f.region,
-      montoEstimado: f.monto_estimado === null ? null : Number(f.monto_estimado),
+      monto: f.monto_estimado === null ? null : Number(f.monto_estimado),
       ...exigencias,
     };
     const calce = calcular(compra, perfil);
@@ -378,14 +571,16 @@ export async function armarLista(
     const oferentesEsperados = hay ? Math.max(1, Math.round(f.ofertas / f.licitaciones_historicas)) : null;
 
     items.push({
+      tipo: "licitacion",
       codigo: f.codigo,
       nombre: f.nombre,
       estado: f.estado,
       organismo: f.organismo_nombre,
       organismoCodigo: f.organismo_codigo,
-      region: f.region,
+      region: nombreRegion(f.region),
       comuna: f.comuna,
       montoEstimado: f.monto_estimado,
+      montoDisponible: null,
       moneda: f.moneda,
       cierre: f.fecha_cierre ? f.fecha_cierre.toISOString() : null,
       publicacion: f.fecha_publicacion ? f.fecha_publicacion.toISOString() : null,
@@ -402,7 +597,81 @@ export async function armarLista(
       oferentesEsperados,
       conviene: calcularConviene(calce.total, montoEsperado, oferentesEsperados),
       observaciones: f.ofertas,
+      cotizaciones: null,
+      llamado: null,
+      plazoEntregaDias: null,
+      detallePendiente: f.detalle_en === null,
       url: `${origen}/licitacion/${encodeURIComponent(f.codigo)}`,
+    });
+  }
+
+  for (const f of crudasCA) {
+    const texto = `${f.nombre} ${f.descripcion ?? ""}`;
+    // Las mismas reglas de texto que en una licitación. Una compra ágil casi
+    // nunca pide visita a terreno —se resuelve en días— pero cuando el texto lo
+    // dice, descuenta igual: encarece cotizar lo mismo.
+    const exigencias = exigenciasDelTexto(texto);
+    const compra: CompraParaCalce = {
+      codigo: f.codigo,
+      nombre: f.nombre,
+      descripcion: f.descripcion,
+      rubros: f.rubros ?? [],
+      region: f.region,
+      monto: f.monto_disponible === null ? null : Number(f.monto_disponible),
+      // Acá está la diferencia que obliga a decirlo en pantalla: el monto de una
+      // compra ágil es hasta cuánto puede gastar el organismo, no cuánto espera
+      // gastar. Ver `monto()` en lib/calce.ts.
+      montoEsTope: true,
+      ...exigencias,
+    };
+    const calce = calcular(compra, perfil);
+    if (calce.excluida) {
+      excluidas++;
+      continue;
+    }
+    if (calce.total < filtros.minCalce) continue;
+
+    // Una compra ágil no cruza con `agregados_licitaciones`: esos agregados van
+    // por código de organismo y la API v2 solo entrega su RUT, que es otro
+    // identificador. Así que no hay monto esperado ni competencia histórica, y
+    // en su lugar va algo mejor para quien cotiza hoy: cuántas cotizaciones
+    // lleva de verdad esta compra.
+    items.push({
+      tipo: "compra-agil",
+      codigo: f.codigo,
+      nombre: f.nombre,
+      estado: glosaEstadoCA(f.estado),
+      organismo: f.organismo_nombre,
+      organismoCodigo: null,
+      region: nombreRegion(f.region),
+      comuna: null,
+      montoEstimado: null,
+      montoDisponible: f.monto_disponible,
+      moneda: f.moneda,
+      cierre: f.fecha_cierre ? f.fecha_cierre.toISOString() : null,
+      publicacion: f.fecha_publicacion ? f.fecha_publicacion.toISOString() : null,
+      rubros: f.rubros ?? [],
+      calce: calce.total,
+      partes: calce.partes,
+      calzaron: calce.calzaron,
+      exigencias: [
+        exigencias.visitaTerreno ? "visita a terreno" : null,
+        exigencias.muestras ? "muestras" : null,
+        exigencias.exigeExperiencia ? "experiencia previa" : null,
+      ].filter((e): e is string => e !== null),
+      montoEsperado: null,
+      oferentesEsperados: null,
+      // Sin monto esperado ni competencia histórica, `conviene` se apoya solo en
+      // el calce, igual que en una licitación de un organismo sin historia. No
+      // se usa el tope disponible como si fuera monto esperado: inflaría a toda
+      // la familia frente a las licitaciones, que ahí sí traen una mediana.
+      conviene: calcularConviene(calce.total, null, null),
+      observaciones: 0,
+      cotizaciones: f.total_ofertas,
+      llamado: f.llamado,
+      plazoEntregaDias: f.plazo_entrega_dias,
+      detallePendiente: f.detalle_en === null,
+      url: null,
     });
   }
 
@@ -410,9 +679,15 @@ export async function armarLista(
     calce: (a, b) => b.calce - a.calce,
     conviene: (a, b) => b.conviene - a.conviene,
     cierre: (a, b) => (a.cierre ?? "9999").localeCompare(b.cierre ?? "9999"),
-    monto: (a, b) => Number(b.montoEstimado ?? 0) - Number(a.montoEstimado ?? 0),
+    // El estimado de una licitación y el tope de una compra ágil se ordenan en
+    // la misma columna porque es la pregunta que hace quien ordena por monto
+    // ("de cuánto es esto"), pero la fila dice cuál de los dos está mirando.
+    monto: (a, b) => montoDeOrden(b) - montoDeOrden(a),
     // Menos competencia primero; la compra sin dato va al final, no adelante.
-    competencia: (a, b) => (a.oferentesEsperados ?? 9999) - (b.oferentesEsperados ?? 9999),
+    // Las dos familias miden cosas distintas —una licitación, cuántos suelen
+    // ofertar; una compra ágil, cuántos ya cotizaron— y la fila lo dice, pero
+    // ordenar por "contra cuántos compito" es la misma pregunta en las dos.
+    competencia: (a, b) => (competenciaDeOrden(a) ?? 9999) - (competenciaDeOrden(b) ?? 9999),
   };
   // El código desempata para que dos cargas seguidas den el mismo orden.
   items.sort((a, b) => porOrden[filtros.orden](a, b) || a.codigo.localeCompare(b.codigo));
@@ -442,6 +717,14 @@ export async function armarLista(
       etiqueta: t.etiqueta,
       cantidad: items.filter((i) => i.calce >= t.desde).length,
     })),
+    // Esta faceta se cuenta sobre lo que se trajo, así que con el filtro puesto
+    // en una familia la otra queda en cero: es la cuenta de lo que hay en la
+    // lista, no una promesa de lo que aparecería al cambiar el filtro.
+    tipo: TIPOS_COMPRA.map((t) => ({
+      valor: t,
+      etiqueta: NOMBRE_TIPO[t],
+      cantidad: items.filter((i) => i.tipo === t).length,
+    })),
   };
 
   const pagina = filtros.pagina;
@@ -463,19 +746,53 @@ export async function armarLista(
 
 /**
  * Las opciones que necesita el formulario del perfil: regiones y rubros con
- * compras. Son dos consultas, una tras otra (ver `db()` en lib/db.ts).
+ * compras. Son cuatro consultas —las dos tablas por separado—, una tras otra
+ * (ver `db()` en lib/db.ts).
  */
 export async function opcionesDePerfil(sql: Sql): Promise<{ regiones: Opcion[]; rubros: Opcion[] }> {
-  const regiones = await sql<Opcion[]>`
+  const regionesLic = await sql<Opcion[]>`
     select region as valor, region as etiqueta, count(*)::int as cantidad
     from licitaciones where region is not null
     group by region order by region`;
-  const rubros = await sql<Opcion[]>`
+  const regionesCA = await sql<Opcion[]>`
+    select region as valor, region as etiqueta, count(*)::int as cantidad
+    from compras_agiles where region is not null
+    group by region order by region`;
+
+  // Las dos API escriben O'Higgins distinto, así que las regiones se juntan por
+  // el nombre con el que las mostramos y no por el que vino. Sin esto el
+  // selector tendría dos "O'Higgins", cada uno con la mitad de la cuenta, y el
+  // proveedor que eligiera el equivocado no vería la mitad de sus compras.
+  const porRegion = new Map<string, Opcion>();
+  for (const o of [...regionesLic, ...regionesCA]) {
+    const nombre = nombreRegion(o.valor);
+    if (!nombre) continue;
+    const actual = porRegion.get(nombre);
+    if (actual) actual.cantidad += o.cantidad;
+    else porRegion.set(nombre, { valor: nombre, etiqueta: nombre, cantidad: o.cantidad });
+  }
+  const regiones = [...porRegion.values()].sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, "es"));
+
+  const rubrosLic = await sql<Opcion[]>`
     select left(codigo_producto, 2) as valor,
            mode() within group (order by trim(split_part(categoria, '/', 1))) as etiqueta,
            count(distinct codigo_licitacion)::int as cantidad
     from items
     where codigo_producto ~ '^[0-9]{2}' and categoria is not null
     group by 1 order by etiqueta`;
+  // Compra Ágil no entrega el nombre de la categoría, solo el código del
+  // producto, así que el rótulo sale siempre de `items`. Lo que sí suma es la
+  // cuenta: un rubro con pocas licitaciones y muchas compras ágiles no tiene
+  // por qué parecer vacío. Un rubro que solo aparece en Compra Ágil se queda
+  // fuera del selector hasta que alguna licitación le ponga nombre; se alcanza
+  // igual con las palabras del perfil, que es lo que de verdad pesa en el calce.
+  const rubrosCA = await sql<{ valor: string; cantidad: number }[]>`
+    select left(codigo_producto, 2) as valor, count(distinct codigo_compra)::int as cantidad
+    from compras_agiles_productos
+    where codigo_producto ~ '^[0-9]{2}'
+    group by 1`;
+  const sumaCA = new Map(rubrosCA.map((r) => [r.valor, r.cantidad]));
+  const rubros = rubrosLic.map((r) => ({ ...r, cantidad: r.cantidad + (sumaCA.get(r.valor) ?? 0) }));
+
   return { regiones, rubros };
 }

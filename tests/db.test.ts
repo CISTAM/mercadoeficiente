@@ -682,4 +682,224 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
       assert.match(r.cortadaPor ?? "", /401/);
     });
   });
+
+  // ─── Mi lista de hoy, con las dos familias (Fase 7, paso 6) ──────────────
+  //
+  // Va al final a propósito: estas pruebas escriben sus propias compras ágiles y
+  // se apoyan en las tres licitaciones de más arriba (1234-56-LE26 aseo/Biobío
+  // abierta, 2222-10-LP26 construcción/Valparaíso abierta, 3333-5-L126 cerrada).
+  describe("mi lista con Compra Ágil", () => {
+    // O'Higgins tal cual lo escribe cada API: la v1 con apóstrofo recto y la v2
+    // con un acento agudo suelto. Verificado el 2026-12-27; es el caso que hace
+    // falta normalizar o la lista miente.
+    const OHIGGINS_V1 = "Región del Libertador General Bernardo O'Higgins";
+    const OHIGGINS_V2 = "Región del Libertador General Bernardo O´Higgins";
+
+    before(async () => {
+      await sql`delete from compras_agiles`;
+      // Una abierta que calza con "aseo", en O'Higgins, en segundo llamado y con
+      // su detalle ya traído.
+      await sql`
+        insert into compras_agiles (codigo, nombre, descripcion, id_estado, estado, organismo_nombre, organismo_rut,
+                                    region_codigo, region, monto_disponible, moneda, llamado, total_ofertas,
+                                    plazo_entrega_dias, fecha_publicacion, fecha_cierre, detalle_en, visto_en_listado)
+        values ('5001-1-COT26', 'Aseo y mantención de oficinas municipales', 'Servicio de aseo mensual',
+                1, 'publicada', 'Municipalidad de Rancagua', '69.080.100-2',
+                6, ${OHIGGINS_V2}, 5000000, 'CLP', 2, 3, 5, now() - interval '2 days',
+                now() + interval '3 days', now(), now())`;
+      await sql`
+        insert into compras_agiles_productos (codigo_compra, correlativo, codigo_producto, nombre_producto, cantidad, unidad)
+        values ('5001-1-COT26', 1, '76111501', 'Servicio de limpieza de oficinas', 1, 'Global')`;
+
+      // Una abierta sin detalle todavía: del listado solo llega el nombre, así
+      // que no tiene ni descripción ni productos.
+      await sql`
+        insert into compras_agiles (codigo, nombre, id_estado, estado, organismo_nombre, organismo_rut,
+                                    region_codigo, region, monto_disponible, moneda, llamado,
+                                    fecha_publicacion, fecha_cierre, visto_en_listado)
+        values ('5002-1-COT26', 'Aseo de dependencias del consultorio', 1, 'publicada',
+                'Servicio de Salud Metropolitano', '61.608.100-9', 13, 'Región Metropolitana de Santiago',
+                800000, 'CLP', 1, now() - interval '1 day', now() + interval '10 days', now())`;
+
+      // Y una cerrada, que no debe aparecer con el estado por defecto.
+      await sql`
+        insert into compras_agiles (codigo, nombre, id_estado, estado, organismo_nombre, region, monto_disponible,
+                                    moneda, llamado, total_ofertas, fecha_cierre, detalle_en, visto_en_listado)
+        values ('5003-1-COT26', 'Aseo de bodegas', 3, 'cerrada', 'Municipalidad de Rancagua',
+                ${OHIGGINS_V2}, 1200000, 'CLP', 1, 11, now() - interval '1 day', now(), now())`;
+    });
+
+    test("la compra ágil abierta entra en la misma lista y la fila dice cuál es cuál", async () => {
+      const r = await lista(perfilDe({ palabras: ["aseo"] }));
+      assert.deepEqual(
+        r.items.map((i) => i.codigo).sort(),
+        ["1234-56-LE26", "5001-1-COT26", "5002-1-COT26"],
+        "las dos abiertas de Compra Ágil y la licitación de aseo; la compra ágil cerrada no",
+      );
+      assert.equal(r.total, 3, "el total suma las candidatas de las dos tablas");
+
+      const agil = r.items.find((i) => i.codigo === "5001-1-COT26")!;
+      const licitacion = r.items.find((i) => i.codigo === "1234-56-LE26")!;
+      assert.equal(agil.tipo, "compra-agil");
+      assert.equal(licitacion.tipo, "licitacion");
+
+      // Lo que cada familia publica va en su propio campo, y el de la otra viene
+      // en null: un tope de gasto no se puede leer como un monto estimado.
+      assert.equal(agil.montoEstimado, null);
+      assert.equal(agil.montoDisponible, "5000000");
+      assert.equal(licitacion.montoDisponible, null);
+      assert.equal(licitacion.montoEstimado, "11900000");
+
+      // Cotizaciones de verdad contra competencia esperada: no son lo mismo.
+      assert.equal(agil.cotizaciones, 3);
+      assert.equal(agil.oferentesEsperados, null);
+      assert.equal(licitacion.cotizaciones, null);
+
+      assert.equal(agil.llamado, 2, "segundo llamado");
+      assert.equal(agil.plazoEntregaDias, 5);
+      assert.equal(licitacion.llamado, null, "una licitación tiene etapas, no llamados");
+
+      // El estado se muestra igual en las dos familias aunque la API v2 lo mande
+      // en minúsculas.
+      assert.equal(agil.estado, "Publicada");
+
+      // Y la compra ágil no finge una ficha que todavía no existe.
+      assert.equal(agil.url, null);
+      assert.equal(licitacion.url, "https://www.mercadoeficiente.cl/licitacion/1234-56-LE26");
+    });
+
+    test("el filtro por tipo deja una sola familia, y la cuenta cuadra", async () => {
+      const perfil = perfilDe({ palabras: ["aseo"] });
+
+      const soloLicitaciones = await lista(perfil, { tipo: "licitacion" });
+      assert.deepEqual(soloLicitaciones.items.map((i) => i.codigo), ["1234-56-LE26"]);
+      assert.equal(soloLicitaciones.total, 1);
+
+      const soloAgiles = await lista(perfil, { tipo: "compra-agil" });
+      assert.deepEqual(soloAgiles.items.map((i) => i.codigo).sort(), ["5001-1-COT26", "5002-1-COT26"]);
+      assert.equal(soloAgiles.total, 2);
+      assert.ok(soloAgiles.items.every((i) => i.tipo === "compra-agil"));
+
+      // La faceta cuenta lo que hay en la lista, y sin filtro suma las dos.
+      const todas = await lista(perfil);
+      assert.equal(todas.facetas.tipo.find((f) => f.valor === "licitacion")?.cantidad, 1);
+      assert.equal(todas.facetas.tipo.find((f) => f.valor === "compra-agil")?.cantidad, 2);
+      assert.equal(
+        todas.coinciden,
+        soloLicitaciones.coinciden + soloAgiles.coinciden,
+        "filtrar por cada familia tiene que dar lo mismo que no filtrar",
+      );
+    });
+
+    test("O'Higgins de las dos API es una sola región, en el calce y en las facetas", async () => {
+      // El perfil se escribe con apóstrofo (como lo entrega la API v1) y la
+      // compra ágil está guardada con acento agudo (como la entrega la v2).
+      const perfil = perfilDe({ palabras: ["aseo"], region: OHIGGINS_V1 });
+      const r = await lista(perfil, { tipo: "compra-agil" });
+      const agil = r.items.find((i) => i.codigo === "5001-1-COT26")!;
+      assert.equal(agil.calce, 65, "45 de producto + 20 de territorio: sin normalizar serían 45");
+      const territorio = agil.partes.find((p) => p.parte === "territorio")!;
+      assert.equal(territorio.puntos, 20);
+      assert.match(territorio.porque, /Es en tu región/);
+
+      // Y se muestra con un solo nombre, el de la v1, no con los dos.
+      assert.equal(agil.region, OHIGGINS_V1);
+      const regiones = r.facetas.regiones.filter((f) => /Higgins/.test(f.valor));
+      assert.equal(regiones.length, 1, "una sola entrada, no dos con la mitad de la cuenta cada una");
+
+      // El selector del formulario también junta las dos escrituras.
+      const { regiones: opciones } = await opcionesDePerfil(sql);
+      const deOhiggins = opciones.filter((o) => /Higgins/.test(o.valor));
+      assert.equal(deOhiggins.length, 1);
+      assert.equal(deOhiggins[0].valor, OHIGGINS_V1);
+      assert.equal(deOhiggins[0].cantidad, 2, "las dos compras ágiles de O'Higgins, la abierta y la cerrada");
+    });
+
+    test("el monto de una compra ágil se compara igual, pero se dice que es un tope", async () => {
+      const perfil = perfilDe({ palabras: ["aseo"], montoMin: 1000000 });
+      const r = await lista(perfil, { tipo: "compra-agil" });
+
+      const alcanza = r.items.find((i) => i.codigo === "5001-1-COT26")!;
+      const monto = alcanza.partes.find((p) => p.parte === "monto")!;
+      assert.equal(monto.puntos, 15, "5 millones pasan el mínimo de 1 millón");
+      assert.match(monto.porque, /tope disponible, no un estimado/, "la pantalla no puede llamarlo estimado");
+      assert.match(monto.porque, /suele ser menos/);
+
+      // La de 800 mil no alcanza, y el porqué tampoco promete nada.
+      const noAlcanza = r.items.find((i) => i.codigo === "5002-1-COT26")!;
+      const bajo = noAlcanza.partes.find((p) => p.parte === "monto")!;
+      assert.ok(bajo.puntos < 15);
+      assert.match(bajo.porque, /ni así alcanza/);
+
+      // Una licitación sigue diciendo lo suyo, sin hablar de topes.
+      const deLicitacion = (await lista(perfil, { tipo: "licitacion" })).items[0].partes.find((p) => p.parte === "monto")!;
+      assert.match(deLicitacion.porque, /pasa tu mínimo/);
+      assert.doesNotMatch(deLicitacion.porque, /tope/);
+    });
+
+    test("el rubro de una compra ágil sale de sus productos solicitados", async () => {
+      // El mismo rubro 76 que la licitación de aseo: el UNSPSC es el puente
+      // entre las dos familias.
+      const porRubro = await lista(perfilDe({ rubros: ["76"] }));
+      assert.deepEqual(porRubro.items.map((i) => i.codigo).sort(), ["1234-56-LE26", "5001-1-COT26"]);
+      assert.equal(porRubro.items.find((i) => i.codigo === "5001-1-COT26")!.calce, 20, "20 de rubro, sin palabras");
+      assert.deepEqual(porRubro.items.find((i) => i.codigo === "5001-1-COT26")!.rubros, ["76"]);
+      // La que no tiene productos cargados no entra por rubro, porque no se sabe.
+      assert.ok(!porRubro.items.some((i) => i.codigo === "5002-1-COT26"));
+    });
+
+    test("la compra ágil sin detalle lo dice, en vez de parecer que no calza", async () => {
+      const r = await lista(perfilDe({ palabras: ["aseo"], rubros: ["76"] }));
+      const sinDetalle = r.items.find((i) => i.codigo === "5002-1-COT26")!;
+      assert.equal(sinDetalle.detallePendiente, true);
+      assert.deepEqual(sinDetalle.rubros, [], "del listado no vienen los productos");
+      const rubro = sinDetalle.partes.find((p) => p.parte === "rubro")!;
+      assert.equal(rubro.puntos, 10, "media parte mientras el dato nos falte a nosotros");
+      assert.match(rubro.porque, /todavía no tiene sus productos cargados/);
+
+      const conDetalle = r.items.find((i) => i.codigo === "5001-1-COT26")!;
+      assert.equal(conDetalle.detallePendiente, false);
+    });
+
+    test("los órdenes funcionan con las dos familias juntas", async () => {
+      const perfil = perfilDe({ palabras: ["aseo"] });
+
+      // Por monto se mira lo que publique cada familia: el estimado de una
+      // licitación o el tope de una compra ágil.
+      const porMonto = await lista(perfil, { orden: "monto" });
+      assert.deepEqual(porMonto.items.map((i) => i.codigo), ["1234-56-LE26", "5001-1-COT26", "5002-1-COT26"]);
+
+      // Por cierre, la compra ágil que cierra en 3 días va antes que la
+      // licitación que cierra en 7.
+      const porCierre = await lista(perfil, { orden: "cierre" });
+      assert.deepEqual(porCierre.items.map((i) => i.codigo), ["5001-1-COT26", "1234-56-LE26", "5002-1-COT26"]);
+
+      // Por competencia, primero la que tiene menos gente compitiendo. Las dos
+      // familias lo miden distinto y la fila lo dice: la licitación lleva 6
+      // oferentes esperados (de la historia que cargó la prueba de más arriba) y
+      // la compra ágil 3 cotizaciones que ya recibió.
+      const porCompetencia = await lista(perfil, { orden: "competencia" });
+      assert.equal(
+        porCompetencia.items.find((i) => i.codigo === "1234-56-LE26")!.oferentesEsperados,
+        6,
+        "si esto cambia, el orden de abajo deja de probar lo que dice probar",
+      );
+      assert.deepEqual(porCompetencia.items.map((i) => i.codigo), ["5001-1-COT26", "1234-56-LE26", "5002-1-COT26"]);
+
+      // Y el filtro de cierre cuenta igual en las dos tablas: lo que promete la
+      // faceta es lo que entrega el filtro.
+      for (const cierre of CIERRES) {
+        const prometido = (await lista(perfil)).facetas.cierre.find((f) => f.valor === cierre)?.cantidad;
+        const entregado = (await lista(perfil, { cierre })).coinciden;
+        assert.equal(entregado, prometido, `la faceta "${cierre}" promete ${prometido} y el filtro da ${entregado}`);
+      }
+    });
+
+    test("una palabra de exclusión saca también a la compra ágil", async () => {
+      const r = await lista(perfilDe({ palabras: ["aseo"], excluir: ["consultorio"] }));
+      assert.ok(!r.items.some((i) => i.codigo === "5002-1-COT26"), "la excluida no aparece");
+      assert.equal(r.excluidas, 1);
+      assert.ok(r.items.some((i) => i.codigo === "5001-1-COT26"), "la otra compra ágil sigue");
+    });
+  });
 });

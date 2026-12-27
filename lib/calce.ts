@@ -8,6 +8,7 @@
 // Regla de la casa: nada de modelos opacos. Si el calce dice 72, se tiene que
 // poder ver qué sumó y qué restó.
 import type { PerfilLocal } from "./perfil.ts";
+import { mismaRegion, nombreRegion } from "./regiones.ts";
 
 /** Las partes del calce, en el orden en que se muestran. */
 export const PARTES = ["producto", "rubro", "territorio", "monto", "exigencias"] as const;
@@ -37,7 +38,16 @@ export type CompraParaCalce = {
   /** Segmentos UNSPSC (dos dígitos) de los ítems de la compra. */
   rubros?: string[];
   region?: string | null;
-  montoEstimado?: number | null;
+  /** Lo que la compra publica como monto, sea un estimado o un tope. */
+  monto?: number | null;
+  /**
+   * `true` cuando ese monto es un tope de gasto y no un estimado, que es el
+   * caso de toda Compra Ágil: el organismo declara hasta cuánto puede gastar y
+   * lo adjudicado suele ser menos. Solo cambia lo que dice el porqué; la
+   * comparación es la misma, porque inventar un factor para castigarla sería
+   * justo el modelo opaco que este archivo evita.
+   */
+  montoEsTope?: boolean;
   /** Exigencias detectadas: descuentan porque encarecen ofertar. */
   visitaTerreno?: boolean;
   muestras?: boolean;
@@ -172,14 +182,17 @@ function territorio(c: CompraParaCalce, p: PerfilLocal): AporteParte {
       porque: "Esta compra no declara región.",
     };
   }
-  const igual = (a: string, b: string) => sinTildes(a) === sinTildes(b);
-  if (p.region && igual(p.region, c.region)) {
-    return { parte: "territorio", puntos: maximo, maximo, porque: `Es en tu región: ${c.region}.` };
+  // La comparación pasa por `mismaRegion` y no por `sinTildes`: las dos API
+  // escriben O'Higgins distinto (apóstrofo contra acento agudo suelto) y quitar
+  // las tildes no las junta. Ver lib/regiones.ts.
+  const region = nombreRegion(c.region) ?? c.region;
+  if (p.region && mismaRegion(p.region, c.region)) {
+    return { parte: "territorio", puntos: maximo, maximo, porque: `Es en tu región: ${region}.` };
   }
-  if (p.despacho.some((d) => igual(d, c.region!))) {
-    return { parte: "territorio", puntos: maximo, maximo, porque: `Despachas a ${c.region}.` };
+  if (p.despacho.some((d) => mismaRegion(d, c.region))) {
+    return { parte: "territorio", puntos: maximo, maximo, porque: `Despachas a ${region}.` };
   }
-  return { parte: "territorio", puntos: 0, maximo, porque: `Es en ${c.region} y tú no despachas ahí.` };
+  return { parte: "territorio", puntos: 0, maximo, porque: `Es en ${region} y tú no despachas ahí.` };
 }
 
 function monto(c: CompraParaCalce, p: PerfilLocal): AporteParte {
@@ -187,30 +200,38 @@ function monto(c: CompraParaCalce, p: PerfilLocal): AporteParte {
   if (p.montoMin === null) {
     return { parte: "monto", puntos: 0, maximo, porque: "No pusiste un monto mínimo." };
   }
-  if (c.montoEstimado === null || c.montoEstimado === undefined) {
+  if (c.monto === null || c.monto === undefined) {
     return {
       parte: "monto",
       puntos: Math.round(maximo / 2),
       maximo,
-      porque: "Esta compra no publica monto estimado.",
+      porque: c.montoEsTope ? "Esta compra no publica su monto disponible." : "Esta compra no publica monto estimado.",
     };
   }
   const pesos = (n: number) => `$${n.toLocaleString("es-CL")}`;
-  if (c.montoEstimado >= p.montoMin) {
+  // Un tope de gasto se compara igual que un estimado, pero no se cuenta igual:
+  // el estimado se puede superar al adjudicar y el tope no, así que "pasa tu
+  // mínimo" sería decir de más. Se dice lo que es y queda a la vista.
+  const comoTope = (n: number) => (c.montoEsTope ? `Hasta ${pesos(n)} (es el tope disponible, no un estimado)` : pesos(n));
+  if (c.monto >= p.montoMin) {
     return {
       parte: "monto",
       puntos: maximo,
       maximo,
-      porque: `${pesos(c.montoEstimado)} pasa tu mínimo de ${pesos(p.montoMin)}.`,
+      porque: c.montoEsTope
+        ? `${comoTope(c.monto)}, así que puede llegar a tu mínimo de ${pesos(p.montoMin)}, aunque lo adjudicado suele ser menos.`
+        : `${pesos(c.monto)} pasa tu mínimo de ${pesos(p.montoMin)}.`,
     };
   }
   // Justo por debajo del mínimo no es lo mismo que la décima parte.
-  const proporcion = p.montoMin === 0 ? 1 : c.montoEstimado / p.montoMin;
+  const proporcion = p.montoMin === 0 ? 1 : c.monto / p.montoMin;
   return {
     parte: "monto",
     puntos: Math.round(maximo * Math.max(0, proporcion)),
     maximo,
-    porque: `${pesos(c.montoEstimado)} queda bajo tu mínimo de ${pesos(p.montoMin)}.`,
+    porque: c.montoEsTope
+      ? `${comoTope(c.monto)}, y ni así alcanza tu mínimo de ${pesos(p.montoMin)}.`
+      : `${pesos(c.monto)} queda bajo tu mínimo de ${pesos(p.montoMin)}.`,
   };
 }
 

@@ -658,6 +658,36 @@ h1 {
   border-color: color-mix(in srgb, var(--peligro) 25%, transparent);
 }
 
+/* La familia de la compra, en la misma fila que su estado. Una licitación y una
+   compra ágil no son la misma cosa con otro nombre —una recibe ofertas y dura
+   meses, la otra recibe cotizaciones y dura días—, así que la fila lo dice
+   antes que nada. El color distingue sin gritar: el verde de la casa para la
+   licitación, que es lo que más hay, y el azul informativo para la ágil. */
+.etiqueta-tipo {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  padding: 3px 10px;
+  border-radius: var(--radio-pill);
+  white-space: nowrap;
+  background: var(--acento-suave);
+  color: var(--primario);
+  border: 1px solid color-mix(in srgb, var(--primario) 25%, transparent);
+}
+.etiqueta-tipo[data-tipo="compra-agil"] {
+  background: var(--info-suave);
+  color: var(--info);
+  border-color: color-mix(in srgb, var(--info) 25%, transparent);
+}
+/* Un hilo del mismo color al costado de la tarjeta, para distinguir las dos
+   familias de un vistazo cuando la lista viene mezclada. */
+.resultado-calce[data-tipo="compra-agil"] {
+  border-left: 3px solid color-mix(in srgb, var(--info) 45%, transparent);
+}
+
 .paginacion {
   display: flex;
   justify-content: space-between;

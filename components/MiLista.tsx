@@ -12,7 +12,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import type { FiltrosLista, ItemLista, Opcion, RespuestaLista } from "@/lib/lista";
-import { CIERRES, FILTROS_POR_DEFECTO, ORDENES_LISTA, TOPE_POR_PAGINA } from "@/lib/lista";
+import { CIERRES, FILTROS_POR_DEFECTO, NOMBRE_TIPO, ORDENES_LISTA, TIPOS_FILTRO, TOPE_POR_PAGINA } from "@/lib/lista";
 import { formatearFechaChile } from "@/lib/fechas";
 import { formatearMonto } from "@/lib/montos";
 import {
@@ -161,6 +161,7 @@ export function MiLista({ regiones, rubros }: { regiones: Opcion[]; rubros: Opci
     const parametros = aParametros(perfil);
     parametros.set("orden", filtros.orden);
     parametros.set("estado", filtros.estado);
+    parametros.set("tipo", filtros.tipo);
     parametros.set("minCalce", String(filtros.minCalce));
     parametros.set("pagina", String(filtros.pagina));
     parametros.set("porPagina", String(filtros.porPagina));
@@ -573,6 +574,29 @@ export function MiLista({ regiones, rubros }: { regiones: Opcion[]; rubros: Opci
               </select>
             </div>
             <div className="campo">
+              <label htmlFor="tipo">Tipo de compra</label>
+              <select
+                id="tipo"
+                value={filtros.tipo}
+                onChange={(e) => setFiltros({ ...filtros, tipo: e.target.value as FiltrosLista["tipo"], pagina: 1 })}
+              >
+                {TIPOS_FILTRO.map((t) => (
+                  <option key={t} value={t}>
+                    {/* "Las dos" y no "Licitaciones y Compra Ágil": el texto
+                        largo se corta en el ancho del selector, y "Todas" ya lo
+                        usa el filtro de calce que tiene al lado. */}
+                    {t === "todas" ? "Las dos" : NOMBRE_TIPO[t]}
+                    {/* La cuenta solo se muestra sin filtro puesto: con el
+                        filtro en una familia, la otra viene en cero porque no se
+                        consultó, y un "(0)" ahí diría que no hay cuando sí hay. */}
+                    {datos && filtros.tipo === "todas" && t !== "todas"
+                      ? ` (${datos.facetas.tipo.find((f) => f.valor === t)?.cantidad ?? 0})`
+                      : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="campo">
               <label htmlFor="cierre">Cierre</label>
               <select
                 id="cierre"
@@ -744,29 +768,43 @@ function Fila({
 }) {
   const [nota, setNota] = useState(marca?.nota ?? "");
 
+  const esAgil = item.tipo === "compra-agil";
+  const monto = item.montoEstimado ?? item.montoDisponible;
+
   return (
-    <li className="resultado resultado-calce" data-marca={marca?.estado ?? ""}>
+    <li className="resultado resultado-calce" data-marca={marca?.estado ?? ""} data-tipo={item.tipo}>
       <div className="fila-calce">
         <span className="calce" aria-label={`Calce ${item.calce} de 100`}>
           <strong>{item.calce}</strong>
           <span aria-hidden="true">/100</span>
         </span>
         <h3>
-          <Link href={`/licitacion/${encodeURIComponent(item.codigo)}`}>{item.nombre}</Link>
+          {/* Una compra ágil todavía no tiene ficha nuestra, así que su título
+              no es un enlace: mandarlo a /licitacion/{código} daría un 404 y
+              prometer una página que no existe es peor que no enlazar. */}
+          {esAgil ? item.nombre : <Link href={`/licitacion/${encodeURIComponent(item.codigo)}`}>{item.nombre}</Link>}
         </h3>
       </div>
       <p className="meta">
+        <span className="etiqueta-tipo" data-tipo={item.tipo}>
+          {NOMBRE_TIPO[item.tipo]}
+        </span>
         <span className="etiqueta" data-estado={item.estado ?? ""}>
           {item.estado ?? "Sin estado"}
         </span>
+        {item.llamado !== null && item.llamado > 1 && <span className="etiqueta">Segundo llamado</span>}
         <code>{item.codigo}</code>
         {item.organismo && <span>{item.organismo}</span>}
         {item.region && <span>{item.region}</span>}
+        {/* El monto de una compra ágil es hasta cuánto puede gastar el organismo
+            y el de una licitación es cuánto calcula que costará: se rotulan
+            distinto porque no significan lo mismo. */}
         <span>
-          Monto:{" "}
+          {esAgil ? "Hasta: " : "Monto: "}
           <span className="dato-fuerte">
-            {formatearMonto(item.montoEstimado === null ? null : Number(item.montoEstimado), item.moneda ?? "CLP")}
+            {formatearMonto(monto === null ? null : Number(monto), item.moneda ?? "CLP")}
           </span>
+          {esAgil && <span className="sub-dato">tope disponible, no un estimado</span>}
         </span>
         <span>
           Cierre: <span className="dato-fuerte">{formatearFechaChile(item.cierre)}</span>
@@ -775,7 +813,11 @@ function Fila({
       {/* Esta línea solo aparece cuando hay algo que decir. Repetir "sin
           historia suficiente" en las veinte filas no informa, llena la pantalla;
           eso se explica una vez, al abrir el porqué del calce. */}
-      {(item.montoEsperado !== null || item.oferentesEsperados !== null || item.exigencias.length > 0) && (
+      {(item.montoEsperado !== null ||
+        item.oferentesEsperados !== null ||
+        item.cotizaciones !== null ||
+        item.plazoEntregaDias !== null ||
+        item.exigencias.length > 0) && (
         <p className="meta">
           {item.montoEsperado !== null && (
             <span>
@@ -787,6 +829,20 @@ function Fila({
           {item.oferentesEsperados !== null && (
             <span>
               Competencia esperada: <span className="dato-fuerte">{item.oferentesEsperados}</span> oferentes
+            </span>
+          )}
+          {/* Esto no es una expectativa: es cuántas cotizaciones lleva de verdad
+              la compra ágil, que es lo que el portal informa mientras está
+              abierta. Cero cotizaciones es un dato tan útil como once. */}
+          {item.cotizaciones !== null && (
+            <span>
+              Ya cotizaron <span className="dato-fuerte">{item.cotizaciones}</span>
+            </span>
+          )}
+          {item.plazoEntregaDias !== null && (
+            <span>
+              Entrega en <span className="dato-fuerte">{item.plazoEntregaDias}</span> día
+              {item.plazoEntregaDias === 1 ? "" : "s"}
             </span>
           )}
           {item.exigencias.length > 0 && <span>Exige: {item.exigencias.join(", ")}</span>}
@@ -812,16 +868,31 @@ function Fila({
               </li>
             ))}
           </ul>
-          {item.montoEsperado === null && (
+          {item.detallePendiente && (
             <p className="nota">
-              De esta compra no mostramos monto esperado ni competencia: este organismo tiene menos de 5 ofertas
-              históricas en estos productos, y con menos que eso un promedio engaña más de lo que ayuda.
+              De esta compra todavía no tenemos su detalle, así que el calce miró solo el nombre: sin la descripción y
+              sin los productos, el puntaje puede subir cuando la ingesta la complete. No es un juicio sobre la compra,
+              es un hueco nuestro.
             </p>
+          )}
+          {esAgil ? (
+            <p className="nota">
+              De una compra ágil no mostramos monto esperado ni competencia histórica: esos números se calculan por
+              código de organismo y la API de Compra Ágil solo entrega su RUT, que es otro identificador. En cambio sí
+              sabemos cuántas cotizaciones lleva, que para decidir si cotizar hoy dice más que un promedio.
+            </p>
+          ) : (
+            item.montoEsperado === null && (
+              <p className="nota">
+                De esta compra no mostramos monto esperado ni competencia: este organismo tiene menos de 5 ofertas
+                históricas en estos productos, y con menos que eso un promedio engaña más de lo que ayuda.
+              </p>
+            )
           )}
           <p className="nota compacto">
             El calce suma producto, rubro, territorio y monto, y las exigencias solo descuentan (hasta 25 puntos). El
             orden "las que más convienen" es calce × monto esperado ÷ oferentes esperados. Todo sale de los Datos
-            Abiertos de ChileCompra.
+            Abiertos de ChileCompra{esAgil ? " y de la API de Compra Ágil" : ""}.
           </p>
         </div>
       )}
