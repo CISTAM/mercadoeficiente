@@ -221,6 +221,85 @@ Consecuencia: **el 90 % del panel sale de estos archivos y sin ticket.** Para li
 
 **Lo que no se hace, y es deliberado:** llenar el formulario de oferta del portal ni abrir pestañas con él. Aunque oferente nunca envía la cotización ni marca la declaración jurada, esa parte toca la sesión de un proveedor en un portal de compras públicas, es la que puede costar la cuenta de desarrollador, y no aporta ningún dato. Nuestro panel informa y no escribe nada en Mercado Público.
 
+### Fase 7 — "Mi lista de hoy": el panel personalizado, sin cuenta
+
+La réplica de `https://oferente.cl/oportunidades`, que es su vista con sesión y lo que justifica sus $14.990 + IVA al mes. Oferente la describe así: "Oferente te dice qué Compras Ágiles cotizar y a qué precio". Nosotros hacemos lo mismo **sin registro y también para licitaciones**.
+
+**No hizo falta ingeniería inversa por inspección: el contrato es público.** Verificado el 2026-12-27 en `https://api.oferente.cl/openapi.json` (OpenAPI 3.1, ~238 KB, servido por lo que parece FastAPI: `operationId` con forma `live_api_v1_health_live_get` y errores `HTTPValidationError`). La página `/oportunidades` llega vacía porque se pinta con JavaScript tras el login, pero el esquema trae cada campo, filtro y orden con su nombre exacto. Eso es la especificación; no se copia código ni datos suyos.
+
+**Lo que expone su API, en lo que nos importa:**
+
+| Operación | Para qué |
+|---|---|
+| `GET /api/v1/company/opportunities` | La lista de hoy, con filtros y el calce contra el perfil |
+| `GET /api/v1/company/opportunities/{code}` | Ficha completa: líneas, adjuntos, exigencias, precios, historia con el organismo |
+| `PUT .../mark` | Marcar siguiendo, descartada, ofertada, ganada, perdida |
+| `GET .../quote` | Precio de referencia de cada línea |
+| `GET .../attachments/search` y `/text` | Buscar y leer dentro de los adjuntos |
+| `GET /api/v1/company/agil/competitors`, `/versus`, `/insight`, `/history` | Quién te gana, dónde ganas, por qué pierdes |
+| `GET /api/v1/agil/item-prices` | Precio pagado por ítem, con `p25`/`p50`/`p75` y ejemplos |
+| `GET /api/v1/public/abiertas`, `/compras/{code}`, `/{kind}`, `/mercado` | Su parte pública, sin sesión |
+
+Autenticación: `Authorization: Bearer ofk_…`, llaves que crea un administrador en Conexiones. Las operaciones que escriben aceptan `X-Dry-Run: true`. Nada de eso aplica a nosotros, porque no vamos a tener cuentas.
+
+**Los campos de la lista** (`Abierta`): `code`, `name`, `buyer_name`, `buyer_rut`, `budget_gross`, `closes_at`, `first_seen_at`, `offers_received`, `region` (1 a 16), `rubro`, `expected_bidders`, `award_estimate_gross`. El envoltorio trae las facetas ya contadas: `total`, `page`, `per_page`, `rubros`, `regiones`, `cruces`, `monto`, `organismos`. Detalle que importa al tipar: **`budget_gross` viaja como string decimal, no como número**, igual que haremos nosotros con `numeric` de Postgres para no perder precisión.
+
+**Los filtros** de `GET /company/opportunities`, que son el mapa de lo que un proveedor realmente pregunta: `q` + `search_in` (`todo`|`nombre`|`lineas`), `region`, `closing` (`hoy`|`manana`|`semana`), `rubro[]`, `kind` (`bien`|`servicio`|`mixto`), `mine`, `min_gross`, `no_offers`, `no_visit`, `since`, `min_fit` (0 a 100), `provable`, `include_blocked`, `include_discarded`, `include_excluded`, `clients`, `repeat`, `state[]`. Orden: `cierre|monto|calce|conviene|competencia`. Paginación: `page`, `per_page` (1 a 200, 20 por defecto).
+
+**Los campos que de verdad valen** están en la ficha (`FichaResponse`, ~60 campos): `fit`, `fit_parts`, `fit_parts_why`, `matched_keywords`, `keywords_in_attachments`, `expected_bidders`, `win_chance_pct`, `win_reasons`, `budget_reliable`, `missing_annexes`, `blocked`, `warnings`, `possible_requirements`, `undeclared`, más `lines[]` con `paid` (`p25`/`p50`/`p75` pagado) y `band` (deciles de oferta `p10` a `p90`, `cheapest_wins_pct`, `runner_up_gap_pct`, `median_bidders`). Su pie declara la fuente: "Fuente: Datos Abiertos de ChileCompra, Compras Ágiles cerradas desde 2025", **la misma que ya usa nuestra Fase 6**, así que todo lo derivado es reproducible.
+
+#### Decisión: perfil local, sin cuenta
+
+Su lista de hoy depende de un perfil de empresa, y el proyecto es sin registro. Se resuelve guardando el perfil **en el navegador** y mandándolo como parámetros de consulta. Decisión del dueño, 2026-12-27.
+
+El perfil vive en `localStorage` bajo una clave versionada (`me.perfil.v1`), y es: `palabras[]` (qué vendes, máximo 20), `excluir[]` (lo que descarta), `rubros[]`, `region`, `despacho[]` (a qué regiones llegas), `montoMin`, `rut` (opcional) y `marcas` (`{codigo: {estado, razon, nota, fecha}}`, con los mismos cinco estados de oferente). Consecuencias, dichas sin adornos:
+
+- **Se gana:** cero registro, cero correos guardados, nada que filtrar, y la Ley 21.719 casi no entra porque no hay base de datos de personas. El panel funciona al primer clic, sin confirmar un correo.
+- **Se pierde:** no hay correo con las compras nuevas (eso queda en la Fase 2, que sí exige cuenta), el perfil no se sincroniza entre el teléfono y el computador, y se borra al limpiar el navegador. Mitigación barata: exportar e importar el perfil como un JSON, y un enlace permanente con el perfil codificado en la URL para compartirlo o guardarlo como favorito.
+- **El RUT** solo se usa para el `win rate` del proveedor, que ya se calcula en `win_rate_proveedores`. Viaja en la consulta como cualquier RUT de las páginas públicas de proveedores, pero **no se registra en los logs**: el middleware debe recortarlo antes de escribir. El RUT de una persona natural con giro es dato personal; el de una SpA no.
+
+#### El calce tiene que ser auditable, no una caja negra
+
+Oferente publica `fit` (0 a 100) con `fit_parts` y `fit_parts_why`, y esa es la parte imitable: un número que explica de dónde salió. El nuestro se calcula en el servidor, con partes declaradas:
+
+| Parte | Cómo | De dónde sale |
+|---|---|---|
+| Producto | Las `palabras[]` contra el `tsvector` `busqueda` que ya existe (`es_sin_tildes`, así que "construccion" calza con "construcción") y contra el `codigo_producto_onu` de `items` | `licitaciones.busqueda`, `items` |
+| Rubro | `rubros[]` contra el rubro de la compra | `licitaciones` |
+| Territorio | `region` y `despacho[]` contra `licitaciones.region` y `comuna` | `licitaciones` |
+| Monto | `monto_estimado` contra `montoMin` | `licitaciones` |
+| Exigencias | Descuenta por visita a terreno, muestras, experiencia y anexos exigidos | `CriteriosEvaluacion`, `FechaVisitaTerreno` y reglas de texto (Fase 6) |
+| Exclusión | Las `excluir[]` sacan la compra de la lista y dicen cuál palabra la sacó | perfil local |
+
+Cada parte entrega su aporte y su porqué, y la interfaz los muestra. Nada de modelos opacos: si el calce dice 72, se puede ver qué sumó y qué restó. El `n` de cada precio se sigue mostrando y nada se publica con menos de 5 observaciones, como ya hace `/producto/[unspsc]`.
+
+El orden `conviene` merece su definición explícita, porque es el único que mezcla: **calce × monto esperado ÷ oferentes esperados**, con el monto esperado tomado de la mediana adjudicada del grupo y los oferentes de `median_bidders`. Se declara en pantalla; no es un secreto comercial.
+
+#### De dónde sale cada dato del panel
+
+| Lo que muestra oferente | ¿Lo tenemos? |
+|---|---|
+| Listado filtrado, facetas, orden, paginación | **Sí hoy**, sobre `licitaciones` + `items`; falta Compra Ágil abierta (ticket) |
+| Precio de referencia por línea (`paid`, `band`) | **Sí**, desde los agregados de la Fase 6 (sin ticket) |
+| Oferentes esperados y si gana la más barata | **Sí**, `agregados_licitaciones` |
+| Probabilidad de ganar (`win_chance_pct`) | **Sí**, con el RUT que ponga el usuario, desde `win_rate_proveedores` |
+| Clientes que volvieron a comprarte (`clients`, `repeat`) | **Sí**, cruzando el RUT con las órdenes de compra |
+| Quién te gana y por qué pierdes (`competitors`, `versus`) | **Sí**, desde las ofertas perdedoras del CSV de licitaciones |
+| Buscar dentro de los adjuntos | **No.** Exige descargar y leer los adjuntos del portal; queda fuera de esta fase |
+| Si puedes cotizar (habilidad, inscripción) | **No.** Registro de Proveedores, otra fuente |
+| Correo con compras nuevas | **No**, y a propósito: eso exige cuenta y vive en la Fase 2 |
+
+#### Pasos
+
+1. `lib/perfil.ts`: el perfil local, su validación, su versión, y la codificación a URL y de vuelta. Sin dependencias nuevas. → Pruebas: un perfil inválido o de otra versión no rompe la página, se cae al perfil vacío; codificar y decodificar da el mismo objeto; 20 palabras es el tope y la 21 se rechaza con mensaje.
+2. `lib/calce.ts`: el cálculo del calce con sus partes y sus porqués, puro, sin base de datos. → Pruebas de mesa con casos escritos a mano, incluyendo el que debe dar 0 y el que debe quedar excluido por palabra.
+3. `GET /api/lista`: la consulta con los filtros de arriba, paginada, que devuelve los ítems **y** las facetas contadas. → Pruebas contra Postgres: cada filtro reduce el conjunto, el orden es el pedido, `per_page` tiene tope, y los parámetros inventados dan 422 y no un 500.
+4. `/mi-lista`: la pantalla. Configurar el perfil, la lista, las marcas, y el detalle de por qué calza. El perfil se guarda al salir del campo, no con un botón de guardar. → Probada a mano con entrada vacía, doble envío, recarga, y con el navegador sin `localStorage` disponible.
+5. Marcas y notas locales, con exportar e importar el perfil. → Marcar, recargar y que siga marcado; importar un JSON ajeno no pisa nada sin confirmación.
+6. Compra Ágil abierta en la misma lista, cuando llegue el ticket (paso 7 de la Fase 6).
+
+**Lo que no se replica, y es deliberado:** llenar el formulario de oferta del portal, las llaves de API por empresa, los miembros del equipo y los borradores de oferta. Lo primero por la razón que ya está escrita en la Fase 6; el resto porque son consecuencia de tener cuentas, que es justo lo que no vamos a tener.
+
 ## 5. Riesgos
 
 - **Cuota de la API** y cambios de formato de ChileCompra → caché, Datos Abiertos, monitoreo de la ingesta.
@@ -237,3 +316,7 @@ Con las fases 0 y 1 en `main`, lo que falta para que el sitio tenga datos es **c
 El orden propuesto es **Fase 6 antes que la Fase 2**: el panel dentro de Mercado Público es lo que hoy nadie da gratis para licitaciones, se apoya en la ingesta y las fichas que ya existen, y sus páginas públicas traen tráfico orgánico, mientras que las alertas de la Fase 2 exigen cuentas y correo.
 
 Dentro de la Fase 6, **los pasos 1 a 6 no necesitan ticket**: el lector de Datos Abiertos, los agregados de licitaciones y de Compra Ágil, el endpoint del panel y la extensión. El ticket aparece recién en el paso 7, y solo para las cotizaciones perdedoras de Compra Ágil, que afinan el rango de precio pero no hacen falta para abrir.
+
+Después de la Fase 6 viene la **Fase 7**, que es la réplica sin cuenta de `oferente.cl/oportunidades`: su contrato completo quedó verificado el 2026-12-27 desde `https://api.oferente.cl/openapi.json`, así que no hay nada que adivinar. Se apoya entera en los agregados de la Fase 6, por lo que no tiene sentido empezarla antes de que haya datos circulando.
+
+**El bloqueo sigue siendo uno solo y no es técnico:** el repo no tiene ningún secreto, así que la ingesta horaria corre y se salta sola, y la carga histórica nunca ha corrido. Con `DATABASE_URL` de Supabase puesta como secreto del repo y como variable en Vercel se desbloquea todo lo que no necesita ticket, en los servidores de GitHub y sin escribir nada en el equipo del dueño.
