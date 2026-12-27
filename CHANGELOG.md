@@ -17,7 +17,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 
 - Las pantallas de error y de 404 son una tarjeta angosta y centrada, con aire, en vez de una franja de 1120 px pegada a la cabecera (`.estado-pagina`). Son un mensaje corto y un botón: estirarlas a todo el ancho era lo contrario de lo que necesita alguien que acaba de toparse con un error.
 - El pie se acota a 640 px aparte del ancho del resto del sitio y baja de alto. En una pantalla ancha, el texto legal estirado a 1120 px se leía como un segundo bloque de contenido y no como una nota al pie.
-- 11 pruebas nuevas: 4 puras sobre la ficha armada desde la base (que no inventa ceros, que convierte los `numeric` que Postgres entrega como texto y que respeta la zona horaria del cierre) y 7 contra Postgres sobre los caminos de `obtenerFicha` (con detalle guardado ni se consulta la API; sin detalle y con la API caída sale de la base; sin ticket, igual; lo que no está en ninguna parte sigue siendo 404; y si no hay nada guardado el error sí se propaga).
+- 10 pruebas nuevas: 4 puras sobre la ficha armada desde la base (que no inventa ceros, que convierte los `numeric` que Postgres entrega como texto y que respeta la zona horaria del cierre) y 6 contra Postgres sobre los caminos de `obtenerFicha` (con detalle guardado ni se consulta la API; sin detalle y con la API caída sale de la base; sin ticket, igual; lo que no está en ninguna parte sigue siendo 404; y si no hay nada guardado el error sí se propaga).
 
 ## [5.17.0] - 2026-12-27
 
