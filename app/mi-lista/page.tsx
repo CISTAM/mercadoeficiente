@@ -14,9 +14,9 @@ import { opcionesDePerfil } from "@/lib/lista";
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
-  title: "Mi lista de hoy · qué licitaciones te sirven",
+  title: "Mi lista de hoy · qué licitaciones y compras ágiles te sirven",
   description:
-    "Dice qué licitaciones de Mercado Público te sirven según lo que vendes, con un calce que muestra de dónde sale cada punto. Gratis, sin registro y sin cuenta.",
+    "Dice qué licitaciones y Compras Ágiles de Mercado Público te sirven según lo que vendes, con un calce que muestra de dónde sale cada punto. Gratis, sin registro y sin cuenta.",
   alternates: { canonical: "/mi-lista" },
 };
 
@@ -37,9 +37,9 @@ export default async function Pagina() {
         <p className="hero-marca">Sin cuenta y sin registro</p>
         <h1>Mi lista de hoy</h1>
         <p className="intro">
-          Di qué vendes y esta página te dice qué licitaciones te sirven hoy, ordenadas por cuánto calzan contigo. El
-          calce se puede abrir: muestra qué sumó y qué restó, punto por punto. Tu perfil se guarda en este navegador,
-          no en un servidor nuestro.
+          Di qué vendes y esta página te dice qué licitaciones y qué Compras Ágiles te sirven hoy, ordenadas por
+          cuánto calzan contigo. El calce se puede abrir: muestra qué sumó y qué restó, punto por punto. Tu perfil se
+          guarda en este navegador, no en un servidor nuestro.
         </p>
       </section>
 
@@ -74,6 +74,29 @@ export default async function Pagina() {
           Cuando el dato nos falta a nosotros —una compra sin región, sin monto publicado o sin sus productos cargados
           todavía— esa parte entrega la mitad y lo dice, en vez de castigar a la compra por un hueco nuestro.
         </p>
+        <h3>Licitaciones y Compras Ágiles en la misma lista</h3>
+        <p>
+          Las dos entran, y cada fila dice cuál es cuál, porque no son la misma cosa con otro nombre. Una licitación
+          recibe ofertas, dura semanas o meses y publica un <strong>monto estimado</strong>: lo que el organismo calcula
+          que costará. Una Compra Ágil recibe cotizaciones, se resuelve en días y publica un{" "}
+          <strong>tope disponible</strong>: hasta cuánto puede gastar, que casi siempre es más de lo que termina
+          gastando. Por eso en una compra ágil la fila dice "Hasta" y no "Monto".
+        </p>
+        <ul>
+          <li>
+            <strong>Cotizaciones en vez de competencia esperada:</strong> de una compra ágil abierta sabemos cuántas
+            cotizaciones lleva de verdad, así que se muestra ese número en vez de una expectativa histórica. Cero
+            cotizaciones a dos días del cierre es información.
+          </li>
+          <li>
+            <strong>Segundo llamado:</strong> cuando el primero cierra sin cotizaciones suficientes, el organismo abre
+            uno nuevo. La fila lo marca, porque es de las mejores oportunidades que aparecen.
+          </li>
+          <li>
+            <strong>Sin monto esperado ni historial:</strong> esos números se calculan por código de organismo y la API
+            de Compra Ágil entrega el RUT, que es otro identificador. Mientras no se puedan cruzar, no se inventan.
+          </li>
+        </ul>
         <h3>"Las que más convienen"</h3>
         <p>
           Es el único orden que mezcla señales, así que se declara aquí: <strong>calce × monto esperado ÷ oferentes

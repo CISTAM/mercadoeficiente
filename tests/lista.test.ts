@@ -2,13 +2,17 @@
 // los parámetros y las reglas de texto. Lo que toca la base está en db.test.ts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ESTADOS_CA } from "../lib/compraAgil.ts";
 import {
   CIERRES,
   consultaDePalabras,
   exigenciasDelTexto,
   filtrosDeLista,
   FILTROS_POR_DEFECTO,
+  glosaEstadoCA,
+  GLOSA_ESTADO_CA,
   ORDENES_LISTA,
+  TIPOS_FILTRO,
   TOPE_POR_PAGINA,
 } from "../lib/lista.ts";
 
@@ -23,13 +27,14 @@ test("sin parámetros se usan los valores por defecto y no hay errores", () => {
 
 test("los parámetros válidos se leen tal cual", () => {
   const { filtros, errores } = filtrosDeLista(
-    parametros("q=aseo&cierre=semana&estado=todas&minCalce=60&orden=conviene&pagina=3&porPagina=50"),
+    parametros("q=aseo&cierre=semana&estado=todas&tipo=compra-agil&minCalce=60&orden=conviene&pagina=3&porPagina=50"),
   );
   assert.deepEqual(errores, []);
   assert.deepEqual(filtros, {
     q: "aseo",
     cierre: "semana",
     estado: "todas",
+    tipo: "compra-agil",
     minCalce: 60,
     orden: "conviene",
     pagina: 3,
@@ -44,6 +49,24 @@ test("todos los órdenes y los cierres declarados se aceptan", () => {
   for (const cierre of CIERRES) {
     assert.deepEqual(filtrosDeLista(parametros(`cierre=${cierre}`)).errores, [], cierre);
   }
+});
+
+test("los tres valores de tipo se aceptan y el inventado es error", () => {
+  for (const tipo of TIPOS_FILTRO) {
+    const { filtros, errores } = filtrosDeLista(parametros(`tipo=${tipo}`));
+    assert.deepEqual(errores, [], tipo);
+    assert.equal(filtros.tipo, tipo);
+  }
+  // "agil" sin acento ni guion es el error fácil de cometer a mano: tiene que
+  // decirlo, no devolver la lista entera como si no se hubiera pedido nada.
+  const { errores } = filtrosDeLista(parametros("tipo=agil"));
+  assert.equal(errores.length, 1);
+  assert.equal(errores[0].parametro, "tipo");
+  assert.match(errores[0].esperado, /compra-agil/);
+});
+
+test("por defecto vienen las dos familias", () => {
+  assert.equal(FILTROS_POR_DEFECTO.tipo, "todas", "la gracia de la pantalla es ver las dos juntas");
 });
 
 test("un valor inventado vuelve como error, con su nombre y lo que se esperaba", () => {
@@ -75,6 +98,23 @@ test("un parámetro que no conocemos se ignora sin romper nada", () => {
   const { filtros, errores } = filtrosDeLista(parametros("utm_source=whatsapp&fbclid=abc&palabra=aseo"));
   assert.deepEqual(errores, []);
   assert.deepEqual(filtros, FILTROS_POR_DEFECTO);
+});
+
+test("todo estado de Compra Ágil tiene cómo escribirse en pantalla", () => {
+  // `lib/lista.ts` no importa `lib/compraAgil.ts` para no arrastrar un módulo de
+  // servidor al navegador, así que esta prueba es la que mantiene las dos
+  // listas en paz: si la API suma un estado, acá se nota antes que en pantalla.
+  for (const estado of ESTADOS_CA) {
+    assert.ok(GLOSA_ESTADO_CA[estado], `falta la glosa de ${estado}`);
+  }
+  assert.deepEqual(Object.keys(GLOSA_ESTADO_CA).sort(), [...ESTADOS_CA].sort());
+  // La v1 entrega "Publicada" y la v2 "publicada": tienen que verse igual, o la
+  // etiqueta verde de "se puede ofertar" solo se pintaría en una de las dos.
+  assert.equal(glosaEstadoCA("publicada"), "Publicada");
+  assert.equal(glosaEstadoCA("proveedor_seleccionado"), "Proveedor seleccionado");
+  // Un estado nuevo se muestra tal cual, en vez de desaparecer de la fila.
+  assert.equal(glosaEstadoCA("oc_emitida"), "oc_emitida");
+  assert.equal(glosaEstadoCA(null), null);
 });
 
 test("consultaDePalabras arma un OR de frases para websearch_to_tsquery", () => {

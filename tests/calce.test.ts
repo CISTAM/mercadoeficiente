@@ -44,7 +44,7 @@ test("el calce perfecto da 100 y el total nunca se pasa", () => {
       nombre: "Mantención de áreas verdes",
       rubros: ["70"],
       region: "Región Metropolitana de Santiago",
-      montoEstimado: 5_000_000,
+      monto: 5_000_000,
     }),
     perfilDe({
       palabras: ["áreas verdes"],
@@ -79,7 +79,7 @@ test("producto: una palabra ya vale harto, y calzar todas llega al máximo", () 
 });
 
 test("un perfil vacío da 0 y cada parte explica que falta llenarlo", () => {
-  const c = calcular(compraDe({ region: "Región de Atacama", montoEstimado: 1000 }), perfilVacio());
+  const c = calcular(compraDe({ region: "Región de Atacama", monto: 1000 }), perfilVacio());
   assert.equal(c.total, 0);
   assert.deepEqual(c.calzaron, []);
   for (const p of c.partes.filter((x) => x.parte !== "exigencias")) {
@@ -89,7 +89,7 @@ test("un perfil vacío da 0 y cada parte explica que falta llenarlo", () => {
 
 test("si nada calza, la compra no da puntos de producto pero sí de lo demás", () => {
   const c = calcular(
-    compraDe({ nombre: "Compra de neumáticos", rubros: ["25"], region: "Región de Atacama", montoEstimado: 2_000_000 }),
+    compraDe({ nombre: "Compra de neumáticos", rubros: ["25"], region: "Región de Atacama", monto: 2_000_000 }),
     perfilDe({ palabras: ["áreas verdes"], rubros: ["70"], region: "Región de Atacama", montoMin: 1_000_000 }),
   );
   const porParte = Object.fromEntries(c.partes.map((p) => [p.parte, p.puntos]));
@@ -127,7 +127,7 @@ test("despachar a una región cuenta igual que estar en ella", () => {
 
 test("un monto bajo el mínimo no se castiga igual que uno diez veces menor", () => {
   const perfil = perfilDe({ montoMin: 1_000_000 });
-  const parte = (m: number) => calcular(compraDe({ montoEstimado: m }), perfil).partes.find((p) => p.parte === "monto")!;
+  const parte = (m: number) => calcular(compraDe({ monto: m }), perfil).partes.find((p) => p.parte === "monto")!;
   const casi = parte(900_000).puntos;
   const lejos = parte(100_000).puntos;
   assert.ok(casi > lejos, `900.000 (${casi}) debería dar más que 100.000 (${lejos})`);
@@ -136,7 +136,7 @@ test("un monto bajo el mínimo no se castiga igual que uno diez veces menor", ()
 
 test("las exigencias descuentan, con tope y con su porqué", () => {
   const perfil = perfilDe({ palabras: ["áreas verdes"], rubros: ["70"], region: "Región de Atacama", montoMin: 1 });
-  const base = compraDe({ rubros: ["70"], region: "Región de Atacama", montoEstimado: 1_000_000 });
+  const base = compraDe({ rubros: ["70"], region: "Región de Atacama", monto: 1_000_000 });
   const limpia = calcular(base, perfil);
   const exigente = calcular(
     { ...base, visitaTerreno: true, muestras: true, exigeExperiencia: true, anexosFaltantes: 5 },

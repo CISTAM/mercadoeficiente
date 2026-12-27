@@ -4,6 +4,30 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.17.0] - 2026-12-27
+
+### Added
+
+- **Compra Ágil en "Mi lista de hoy"** (`lib/lista.ts`, `components/MiLista.tsx`, `app/mi-lista/page.tsx`). Es la mitad que faltaba del paso 6 de la Fase 7: la ingesta ya traía las compras ágiles a la base en 5.16.0, y ahora salen en la lista junto a las licitaciones, con su calce calculado igual y la fila diciendo de cuál se trata. Es lo que oferente.cl hace solo para Compra Ágil; acá están las dos.
+- Filtro `tipo` en `GET /api/lista` (`todas`, `licitacion`, `compra-agil`), con su faceta contada y su selector en pantalla. Un valor inventado responde 422 con lo que se esperaba, igual que el resto de los parámetros.
+- **Cada familia conserva lo suyo, y lo que no aplica viene en `null`.** El tope de gasto de una compra ágil va en `montoDisponible` y el estimado de una licitación en `montoEstimado`, nunca los dos en el mismo campo: llamarlos igual haría pasar un techo por una expectativa. Lo mismo con `cotizaciones` (las que esa compra ágil ya recibió, que es un hecho) frente a `oferentesEsperados` (cuántos suelen ofertar, que es una expectativa histórica), y con `llamado`, que una licitación no tiene porque va por etapas. En la fila se lee "Hasta" y no "Monto", y "Ya cotizaron 3" y no "Competencia esperada".
+- `detallePendiente` en cada ítem: cuando todavía no tenemos el detalle de una compra, de ella solo conocemos lo que trae el listado —sin descripción y sin productos—, así que el calce mira solo el nombre. Al abrir el porqué se dice, en vez de dejar que un puntaje bajo parezca un juicio sobre la compra.
+- Las dos consultas van por separado y no con un `union`: las tablas no tienen las mismas columnas, y juntarlas obligaría a rellenar media docena de `null` en SQL y a leer después qué era cada fila. Se juntan ya convertidas en `ItemLista`, una consulta tras otra, nunca con `Promise.all` (ver `db()` en `lib/db.ts`).
+- 14 pruebas nuevas: 4 puras y 10 contra Postgres (las dos familias en la misma lista, el filtro por tipo con sus cuentas, O'Higgins de las dos API como una sola región, el tope de gasto en el calce, el rubro desde los productos solicitados, la compra sin detalle, los tres órdenes con las dos familias mezcladas y la exclusión por palabra).
+
+### Fixed
+
+- **Las dos API de Mercado Público no escriben igual el nombre de las regiones, y eso habría hecho mentir a la lista** (`lib/regiones.ts`, nuevo). La v1 entrega "Región del Libertador General Bernardo O'Higgins" con apóstrofo recto y la v2 la misma región con un acento agudo suelto. Comparadas como texto son dos regiones distintas: un proveedor de O'Higgins no habría visto ninguna de sus compras ágiles en el calce, y el selector del perfil habría mostrado la región dos veces, cada una con la mitad de la cuenta. Ahora se comparan por una clave que ignora tildes, puntuación y las palabras que no distinguen nada ("Región", "de", "del", "La"), con los 16 nombres oficiales y sus formas cortas. Se normaliza al comparar y no al ingerir: las tablas guardan lo que la fuente dijo, así que si mañana la fuente lo corrige no hay que reprocesar nada. 8 pruebas en `tests/regiones.test.ts`.
+- El estado de una compra ágil se muestra como el de una licitación: la API v2 los entrega en minúsculas y con guion bajo (`proveedor_seleccionado`) y la v1 ya capitalizados ("Publicada"), así que sin esto las dos familias se veían distintas en la misma lista por una diferencia de formato, y la etiqueta verde de "se puede ofertar" solo se pintaba en una. Una prueba vigila que las dos listas de estados no se separen, porque `lib/lista.ts` no importa `lib/compraAgil.ts` para no arrastrar un módulo de servidor al navegador.
+
+### Changed
+
+- La parte de monto del calce dice cuando el número es un tope y no un estimado: "Hasta $5.000.000 (es el tope disponible, no un estimado), así que puede llegar a tu mínimo…, aunque lo adjudicado suele ser menos". **La comparación es la misma a propósito**: castigar al tope con un factor inventado sería el modelo opaco que este proyecto evita. Lo que cambia es lo que se afirma, no la aritmética. En `CompraParaCalce`, `montoEstimado` pasó a llamarse `monto`, con `montoEsTope` al lado.
+- Los órdenes por monto y por competencia funcionan con las dos familias juntas, mirando lo que cada una publica: el estimado o el tope, y los oferentes esperados o las cotizaciones recibidas. La fila dice cuál de los dos está mostrando.
+- El orden "conviene" de una compra ágil se apoya solo en el calce, igual que una licitación de un organismo sin historia. **No hay monto esperado ni competencia histórica para Compra Ágil**: esos agregados se indexan por código de organismo y la API v2 solo entrega el RUT, que es otro identificador. Usar el tope disponible como si fuera monto esperado habría inflado a toda la familia frente a las licitaciones, que ahí sí traen una mediana. Queda anotado en el plan.
+- El selector de rubros del perfil suma las compras ágiles a su cuenta, para que un rubro con pocas licitaciones y muchas compras ágiles no parezca vacío. El rótulo sigue saliendo de `items`, porque Compra Ágil no entrega el nombre de la categoría.
+- El título de una compra ágil no es un enlace: `/compra-agil/[codigo]` es el paso 8 de la Fase 6 y todavía no existe, así que enlazarla daría un 404. Prometer una página que no está es peor que no enlazar.
+
 ## [5.16.0] - 2026-12-27
 
 ### Added
@@ -284,6 +308,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.17.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.16.0...v5.17.0
 [5.16.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.15.2...v5.16.0
 [5.15.2]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.15.1...v5.15.2
 [5.15.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.15.0...v5.15.1
