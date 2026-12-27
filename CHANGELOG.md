@@ -4,6 +4,13 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.15.2] - 2026-12-27
+
+### Changed
+
+- El contrato de la API de Compra Ágil (`api2.mercadopublico.cl/v2/compra-agil`) queda verificado en vivo, con 14 consultas, y el `PLAN.md` dice ahora lo que responde y no lo que promete la guía. **El ticket del `.env` sirve para api2**: el que se probó el 2026-12-21 estaba revocado y daba 401. Correcciones a la guía: `tamano_pagina` tiene un mínimo de 10 que no estaba documentado, `total_resultados` se topa en 10.000, `oc_emitida` no es un estado válido (400) y `proveedor_seleccionado` devuelve 0, `id_orden_compra` va en la raíz del detalle y no anidado, y el detalle trae `documentos[]`, `motivos` y `flags`, que la guía no menciona. La sincronización incremental con `cambio_desde` funciona y sale barata: 515 cambios en 24 horas, unas 11 consultas al día.
+- **El paso 7 de la Fase 6 queda bloqueado por la fuente, no por nosotros.** Las cotizaciones perdedoras solo podrían salir de `proveedores_cotizando[]`, y ese arreglo llega vacío en tres compras ágiles cerradas que declaran 4, 11 y 11 ofertas recibidas. El ticket funciona; el dato no está expuesto. Lo que el ticket sí desbloquea es el paso 6 de la Fase 7, la compra ágil abierta en la misma lista, que ya no depende de ese paso.
+
 ## [5.15.1] - 2026-12-27
 
 ### Fixed
@@ -262,6 +269,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.15.2]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.15.1...v5.15.2
 [5.15.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.15.0...v5.15.1
 [5.15.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.14.0...v5.15.0
 [5.14.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.13.0...v5.14.0
