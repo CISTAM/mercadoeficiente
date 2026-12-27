@@ -8,6 +8,7 @@ import { agregadosDeProducto, procesarMes, winRateDeProveedor } from "../lib/agr
 import { indiceColumnas } from "../lib/datosAbiertos.ts";
 import { mesesProcesados, obtenerArchivo, registrarArchivo, revisarMes } from "../lib/archivos.ts";
 import { cargarHistorico } from "../lib/cargaHistorica.ts";
+import { competidoresDeProveedor, historialDeProveedor, organismosDeProveedor, resumenDeProveedor } from "../lib/proveedor.ts";
 import { buscar, obtenerLicitacion, opcionesFiltros } from "../lib/busqueda.ts";
 import { obtenerFicha } from "../lib/ficha.ts";
 import { armarLista, CIERRES, FILTROS_POR_DEFECTO, opcionesDePerfil, type FiltrosLista } from "../lib/lista.ts";
@@ -32,7 +33,7 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
     sql = db();
     await sql.unsafe("drop schema public cascade; create schema public;");
     const aplicadas = await migrar(sql);
-    assert.deepEqual(aplicadas, ["001_inicial.sql", "002_archivos_procesados.sql", "003_agregados_licitaciones.sql", "004_presupuesto_licitaciones.sql", "005_agregados_ordenes.sql", "006_compras_agiles.sql"]);
+    assert.deepEqual(aplicadas, ["001_inicial.sql", "002_archivos_procesados.sql", "003_agregados_licitaciones.sql", "004_presupuesto_licitaciones.sql", "005_agregados_ordenes.sql", "006_compras_agiles.sql", "007_ofertas.sql"]);
     assert.deepEqual(await migrar(sql), [], "migrar dos veces no reaplica");
   });
 
@@ -1048,6 +1049,171 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
       assert.equal(w.ganadas, 1);
       assert.equal(w.ofertadas, 1);
       assert.equal(w.tasa, 1);
+    });
+  });
+
+  describe("la historia de un proveedor", () => {
+    // Un mes de mentira, pero con la forma del de verdad: el RUT viene CON
+    // puntos, como lo escribe la fuente, y las consultas lo buscan sin ellos.
+    const ENC = [
+      "CodigoExterno",
+      "CodigoOrganismo",
+      "CodigoProductoONU",
+      "RutProveedor",
+      "MontoUnitarioOferta",
+      "Oferta seleccionada",
+      "MontoLineaAdjudica",
+      "MontoEstimado",
+      "NombreProveedor",
+    ];
+    const S = "Seleccionada";
+    const N = "No Seleccionada";
+    const FILAS = [
+      // Pierde ofertando MÁS BARATO que quien gana: el caso que importa.
+      ["A-1-LE26", "ORG1", "44121500", "78.307.503-2", "5000000", N, "", "9000000", "Mi Empresa"],
+      ["A-1-LE26", "ORG1", "44121500", "76.830.090-9", "5998000", S, "5998000", "9000000", "Rival Grande"],
+      ["A-1-LE26", "ORG1", "44121500", "11.111.111-1", "7000000", N, "", "9000000", "Otro"],
+      // Pierde empatando el precio exacto.
+      ["B-2-LE26", "ORG2", "44121501", "78.307.503-2", "5500000", N, "", "9000000", "Mi Empresa"],
+      ["B-2-LE26", "ORG2", "44121501", "76.830.090-9", "5500000", S, "5500000", "9000000", "Rival Grande"],
+      // Pierde siendo más caro.
+      ["C-3-LE26", "ORG1", "44121500", "78.307.503-2", "9000000", N, "", "9000000", "Mi Empresa"],
+      ["C-3-LE26", "ORG1", "44121500", "22.222.222-2", "4000000", S, "4000000", "9000000", "Barato SpA"],
+      // Gana una.
+      ["D-4-LE26", "ORG1", "44121500", "78.307.503-2", "1000000", S, "1000000", "9000000", "Mi Empresa"],
+      // Dos líneas en la misma licitación: una sola oferta, montos sumados, y
+      // NO es comparable con quien ofertó a una sola línea.
+      ["E-5-LE26", "ORG3", "44121500", "78.307.503-2", "1000", N, "", "9000000", "Mi Empresa"],
+      ["E-5-LE26", "ORG3", "44121502", "78.307.503-2", "2000", N, "", "9000000", "Mi Empresa"],
+      ["E-5-LE26", "ORG3", "44121500", "76.830.090-9", "2500", S, "2500", "9000000", "Rival Grande"],
+    ];
+
+    before(async () => {
+      async function* gen() {
+        yield* FILAS;
+      }
+      await procesarMes(sql, { columnas: ENC, indice: indiceColumnas(ENC), filas: gen() }, 2025, 6, '"ofertas"');
+    });
+
+    test("el RUT se guarda sin puntos, así que se encuentra escribiéndolo de cualquier forma", async () => {
+      // Este es el error que tenía /api/lista: buscaba "78307503-2" y la base
+      // guardaba "78.307.503-2", así que el historial volvía vacío siempre.
+      const conPuntos = await resumenDeProveedor(sql, "78.307.503-2");
+      const sinPuntos = await resumenDeProveedor(sql, "78307503-2");
+      assert.equal(conPuntos.ofertadas, 5);
+      assert.deepEqual(conPuntos, sinPuntos);
+      assert.equal(conPuntos.rut, "78307503-2");
+      assert.equal(conPuntos.nombre, "Mi Empresa");
+    });
+
+    test("resumen: 5 ofertas, 1 ganada, y el desglose de por qué perdió las otras", async () => {
+      const r = await resumenDeProveedor(sql, "78.307.503-2");
+      assert.equal(r.ofertadas, 5);
+      assert.equal(r.ganadas, 1);
+      assert.equal(r.tasa, 0.2);
+      assert.equal(r.adjudicado, 1000000);
+      // De las 4 perdidas, solo 3 son comparables: en E-5 ofertó a dos líneas y
+      // el ganador a una, así que los montos no se pueden comparar.
+      assert.equal(r.comparables, 3);
+      assert.equal(r.masBaratoYPerdio, 1); // A-1
+      assert.equal(r.mismoPrecioYPerdio, 1); // B-2
+      assert.equal(r.masCaro, 1); // C-3
+    });
+
+    test("historial: cada licitación con quién ganó, a cuánto y cuántos competían", async () => {
+      const h = await historialDeProveedor(sql, "78.307.503-2");
+      assert.equal(h.length, 5);
+      const a = h.find((x) => x.codigo === "A-1-LE26")!;
+      assert.equal(a.oferentes, 3);
+      assert.equal(a.monto, 5000000);
+      assert.equal(a.gano, false);
+      assert.equal(a.ganadorRut, "76830090-9");
+      assert.equal(a.ganadorNombre, "Rival Grande");
+      assert.equal(a.ganadorMonto, 5998000);
+      // La que ganó no tiene otro adjudicado que mostrar.
+      const d = h.find((x) => x.codigo === "D-4-LE26")!;
+      assert.equal(d.gano, true);
+      assert.equal(d.adjudicado, 1000000);
+      assert.equal(d.ganadorRut, null);
+      // La de dos líneas suma los montos y dice cuántas eran.
+      const e = h.find((x) => x.codigo === "E-5-LE26")!;
+      assert.equal(e.monto, 3000);
+      assert.equal(e.lineas, 2);
+      assert.equal(e.ganadorLineas, 1);
+    });
+
+    test("competidores: quién le gana más seguido, y cuántas de esas ofertando él más barato", async () => {
+      const c = await competidoresDeProveedor(sql, "78.307.503-2");
+      assert.equal(c[0].rut, "76830090-9");
+      assert.equal(c[0].nombre, "Rival Grande");
+      assert.equal(c[0].veces, 3); // A-1, B-2 y E-5
+      // Solo A-1 cuenta: en B-2 empató y en E-5 las líneas no son comparables.
+      assert.equal(c[0].vecesSiendoMasCaro, 1);
+      const barato = c.find((x) => x.rut === "22222222-2")!;
+      assert.equal(barato.veces, 1);
+      assert.equal(barato.vecesSiendoMasCaro, 0);
+    });
+
+    test("organismos: dónde compite y dónde gana", async () => {
+      const o = await organismosDeProveedor(sql, "78.307.503-2");
+      const org1 = o.find((x) => x.organismo === "ORG1")!;
+      assert.equal(org1.ofertadas, 3); // A-1, C-3, D-4
+      assert.equal(org1.ganadas, 1);
+    });
+
+    test("un RUT que nunca ofertó devuelve ceros, no se cae ni inventa", async () => {
+      const r = await resumenDeProveedor(sql, "99.999.999-9");
+      assert.equal(r.ofertadas, 0);
+      assert.equal(r.ganadas, 0);
+      assert.equal(r.tasa, null);
+      assert.equal(r.nombre, null);
+      assert.deepEqual(await historialDeProveedor(sql, "99.999.999-9"), []);
+      assert.deepEqual(await competidoresDeProveedor(sql, "99.999.999-9"), []);
+    });
+
+    test("reprocesar el mes no duplica las ofertas", async () => {
+      async function* gen() {
+        yield* FILAS;
+      }
+      await procesarMes(sql, { columnas: ENC, indice: indiceColumnas(ENC), filas: gen() }, 2025, 6, '"ofertas"');
+      const r = await resumenDeProveedor(sql, "78.307.503-2");
+      assert.equal(r.ofertadas, 5);
+    });
+
+    test("la misma licitación en dos meses es UNA oferta, no dos", async () => {
+      // Una licitación aparece en el CSV de varios meses: se publica en uno y
+      // se adjudica en otro. Contarla por mes diría que ofertó el doble.
+      const mes = async (m: number, sel: string, adj: string) => {
+        async function* gen() {
+          yield ["F-6-LE26", "ORG4", "44121500", "78.307.503-2", "4000", sel, adj, "9000", "Mi Empresa"];
+          yield ["F-6-LE26", "ORG4", "44121500", "11.111.111-1", "4500", sel === S ? N : S, sel === S ? "" : "4500", "9000", "Otro"];
+        }
+        await procesarMes(sql, { columnas: ENC, indice: indiceColumnas(ENC), filas: gen() }, 2025, m, `"m${m}"`);
+      };
+      // Julio: abierta, nadie adjudicado todavía. Agosto: se la ganó él.
+      await mes(7, N, "");
+      await mes(8, S, "4000");
+      const r = await resumenDeProveedor(sql, "78.307.503-2");
+      assert.equal(r.ofertadas, 6); // las 5 de junio + esta, no 7
+      const h = await historialDeProveedor(sql, "78.307.503-2");
+      const f = h.filter((x) => x.codigo === "F-6-LE26");
+      assert.equal(f.length, 1);
+      assert.equal(f[0].gano, true); // queda el estado de agosto
+      assert.equal(f[0].adjudicado, 4000);
+    });
+
+    test("un archivo más viejo NO pisa el resultado ya adjudicado", async () => {
+      // La carga histórica retrocede del mes actual hacia atrás, así que sin
+      // cuidado un CSV viejo devolvería la licitación a "abierta, sin ganador".
+      async function* gen() {
+        yield ["F-6-LE26", "ORG4", "44121500", "78.307.503-2", "4000", N, "", "9000", "Mi Empresa"];
+      }
+      await procesarMes(sql, { columnas: ENC, indice: indiceColumnas(ENC), filas: gen() }, 2025, 5, '"m5"');
+      const h = await historialDeProveedor(sql, "78.307.503-2");
+      const f = h.find((x) => x.codigo === "F-6-LE26")!;
+      assert.equal(f.gano, true, "el mes 5 no debe pisar lo que dijo el mes 8");
+      assert.equal(f.anio, 2025);
+      assert.equal(f.mes, 8);
     });
   });
 });
