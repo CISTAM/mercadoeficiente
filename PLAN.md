@@ -323,6 +323,7 @@ El orden `conviene` merece su definición explícita, porque es el único que me
 - **Términos de uso**: solo datos públicos de ChileCompra. No copiar contenido ni datos procesados de la competencia.
 - **Datos personales** (correos de usuarios) → política de privacidad actualizada (Ley 19.628 y Ley 21.719).
 - **Tiempo de un solo desarrollador** → fases cortas, cada una deja algo usable.
+- **Vercel dejó de desplegar el 2026-12-22** (detectado el 2026-12-27). El último despliegue que Vercel registró en GitHub es `ad68cc3` (PR #13, 22-12 02:25 UTC) y desde entonces no hay ninguno, pese a 17 merges en `main`: en producción no están "Mi lista", Compra Ágil ni las páginas de producto. Se comprueba desde fuera sin entrar a Vercel: `curl -o /dev/null -w "%{http_code}" https://mercadoeficiente.cl/mi-lista` responde 404 y el menú de la cabecera no trae "Mi lista". El corte coincide con el traslado del repo de `dannlebeau` a `CISTAM`, así que lo primero que hay que mirar es a qué repositorio está conectado el proyecto en Vercel. **Lo tiene que arreglar una persona en el panel de Vercel; no hay nada que cambiar en el código.**
 
 ## 6. Próximo paso
 

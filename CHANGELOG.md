@@ -4,6 +4,21 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.17.1] - 2026-12-27
+
+### Fixed
+
+- **Una ficha de licitación ya no se cae entera cuando Mercado Público no responde** (`lib/ficha.ts`, `lib/busqueda.ts`). Hasta ahora, si una licitación no tenía su detalle guardado —el caso común: el detalle se pide con presupuesto, el listado llega siempre— la ficha dependía de una consulta en vivo a la API, y si esa consulta fallaba el visitante veía "Algo falló al cargar la página" aunque la base tuviera guardados el nombre, el organismo, la región, el monto y la fecha de cierre. Reproducido contra producción el 2026-12-27: 16 de 60 fichas abiertas en serie respondieron 500, y las mismas 16 respondieron 200 al rato, así que el fallo es de la API y no de un dato en particular. Ahora, cuando la API no responde, la ficha se arma con lo guardado y se dice en pantalla qué falta; el error solo se propaga si no hay nada que mostrar, y una licitación que no existe sigue siendo 404 y no un 500.
+- **La ficha parcial no afirma lo que no sabe.** Sin detalle, un monto vacío no es "el organismo no informó un monto estimado" sino "no lo tenemos guardado", y un "N/A" en las fechas de preguntas no quiere decir que no existan. Cada caso lo dice con esas palabras y manda a la ficha oficial, porque una ficha incompleta que suena completa es peor que un error honesto. En el JSON de `GET /api/panel/[codigo]`, `fuente` tiene un valor nuevo, `base-parcial`, junto a los que ya tenía.
+- **El contenido estaba pegado a la cabecera en todas las páginas** (`app/globals.css`). `main` lleva también la clase `.contenedor`, y esa clase gana por especificidad: su `padding: 0 20px` borraba el `padding: 28px 0 56px` de la regla `main`, así que el aire de arriba nunca se aplicó. Se corrige apuntando a `main.contenedor`.
+- **El logotipo del pie no se leía, y en tema oscuro no se veía** (`app/globals.css`). Es un cuadrado de 1200 px con el logotipo en una franja del centro: recortado en un círculo de 44 px no se distinguía nada, y al ser negro sobre transparente desaparecía contra el fondo oscuro. Ahora se muestra la franja donde está el logotipo y se invierte en tema oscuro.
+
+### Changed
+
+- Las pantallas de error y de 404 son una tarjeta angosta y centrada, con aire, en vez de una franja de 1120 px pegada a la cabecera (`.estado-pagina`). Son un mensaje corto y un botón: estirarlas a todo el ancho era lo contrario de lo que necesita alguien que acaba de toparse con un error.
+- El pie se acota a 640 px aparte del ancho del resto del sitio y baja de alto. En una pantalla ancha, el texto legal estirado a 1120 px se leía como un segundo bloque de contenido y no como una nota al pie.
+- 11 pruebas nuevas: 4 puras sobre la ficha armada desde la base (que no inventa ceros, que convierte los `numeric` que Postgres entrega como texto y que respeta la zona horaria del cierre) y 7 contra Postgres sobre los caminos de `obtenerFicha` (con detalle guardado ni se consulta la API; sin detalle y con la API caída sale de la base; sin ticket, igual; lo que no está en ninguna parte sigue siendo 404; y si no hay nada guardado el error sí se propaga).
+
 ## [5.17.0] - 2026-12-27
 
 ### Added
@@ -308,6 +323,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.17.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.17.0...v5.17.1
 [5.17.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.16.0...v5.17.0
 [5.16.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.15.2...v5.16.0
 [5.15.2]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.15.1...v5.15.2

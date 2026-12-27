@@ -4,7 +4,7 @@
 import { agregadosDeProducto } from "./agregadosLicitaciones.ts";
 import type { Sql } from "./db.ts";
 import { fechaMercadoPublico } from "./fechas.ts";
-import type { Ficha } from "./ficha.ts";
+import type { Ficha, FuenteFicha } from "./ficha.ts";
 import { estadoTexto } from "./mercadoPublico.ts";
 import { desglosarIva } from "./montos.ts";
 import { MINIMO_OBSERVACIONES, PATRON_PRODUCTO, separarPorMinimo } from "./producto.ts";
@@ -38,7 +38,8 @@ export type Panel = {
   items: { producto: string | null; cantidad: number | null; unidad: string | null; adjudicadoA: string | null }[];
   /** Precios de los productos de la licitación; vacío si no hay base o ningún grupo llega al mínimo de ofertas. */
   precios: PrecioProducto[];
-  fuente: "base" | "api";
+  /** Ver `FuenteFicha`: con "base-parcial" faltan campos del detalle. */
+  fuente: FuenteFicha;
   actualizado: string | null;
   /** Enlace a la ficha completa en el sitio. */
   url: string;

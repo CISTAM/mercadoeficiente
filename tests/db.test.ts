@@ -8,6 +8,7 @@ import { agregadosDeProducto, procesarMes, winRateDeProveedor } from "../lib/agr
 import { indiceColumnas } from "../lib/datosAbiertos.ts";
 import { mesesProcesados, obtenerArchivo, registrarArchivo, revisarMes } from "../lib/archivos.ts";
 import { buscar, obtenerLicitacion, opcionesFiltros } from "../lib/busqueda.ts";
+import { obtenerFicha } from "../lib/ficha.ts";
 import { armarLista, CIERRES, FILTROS_POR_DEFECTO, opcionesDePerfil, type FiltrosLista } from "../lib/lista.ts";
 import { perfilVacio, type PerfilLocal } from "../lib/perfil.ts";
 import { cerrarDb, db, type Sql } from "../lib/db.ts";
@@ -900,6 +901,81 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
       assert.ok(!r.items.some((i) => i.codigo === "5002-1-COT26"), "la excluida no aparece");
       assert.equal(r.excluidas, 1);
       assert.ok(r.items.some((i) => i.codigo === "5001-1-COT26"), "la otra compra ágil sigue");
+    });
+  });
+
+  describe("la ficha cuando Mercado Público no responde", () => {
+    // Nadie escucha en el puerto 9, así que la consulta falla de inmediato:
+    // es la caída de la API, sin esperar un timeout de red.
+    const API_CAIDA = "http://127.0.0.1:9/caida";
+    const guardados = { base: process.env.MP_API_BASE, ticket: process.env.MP_API_TICKET };
+
+    before(async () => {
+      await sql`delete from licitaciones where codigo like '7%'`;
+      // Una que la ingesta vio en el listado pero cuyo detalle no alcanzó a
+      // traer: es el caso común, porque el detalle se pide con presupuesto.
+      await sql`
+        insert into licitaciones (codigo, nombre, codigo_estado, estado, organismo_nombre, region,
+                                  monto_estimado, moneda, fecha_cierre, visto_en_listado)
+        values ('7001-1-LE26', 'Suministro de agua potable rural', 5, 'Publicada',
+                'Municipalidad de Curepto', 'Región del Maule', 5500000, 'CLP',
+                now() + interval '2 days', now())`;
+      await sql`
+        insert into items (codigo_licitacion, correlativo, codigo_producto, nombre_producto, cantidad, unidad)
+        values ('7001-1-LE26', 1, '44121500', 'Resmas de papel', 10, 'Caja')`;
+      // Otra con el detalle completo guardado.
+      await sql`
+        insert into licitaciones (codigo, nombre, codigo_estado, estado, detalle, visto_en_listado)
+        values ('7002-1-LE26', 'Con detalle guardado', 5, 'Publicada',
+                ${sql.json({ CodigoExterno: "7002-1-LE26", Nombre: "Con detalle guardado", MontoEstimado: 999 })}, now())`;
+    });
+
+    after(() => {
+      process.env.MP_API_BASE = guardados.base;
+      process.env.MP_API_TICKET = guardados.ticket;
+    });
+
+    test("con el detalle guardado ni se consulta la API", async () => {
+      process.env.MP_API_BASE = API_CAIDA;
+      process.env.MP_API_TICKET = "ticket-de-prueba";
+      const ficha = await obtenerFicha("7002-1-LE26");
+      assert.equal(ficha?.fuente, "base");
+      assert.equal(ficha?.detalle.MontoEstimado, 999);
+    });
+
+    test("sin detalle y con la API caída, la ficha sale de la base en vez de romperse", async () => {
+      process.env.MP_API_BASE = API_CAIDA;
+      process.env.MP_API_TICKET = "ticket-de-prueba";
+      const ficha = await obtenerFicha("7001-1-LE26");
+      // Antes esto lanzaba y el visitante veía "Algo falló al cargar la página",
+      // teniendo guardados el organismo, el monto y el cierre.
+      assert.equal(ficha?.fuente, "base-parcial");
+      assert.equal(ficha?.detalle.Nombre, "Suministro de agua potable rural");
+      assert.equal(ficha?.detalle.Comprador?.NombreOrganismo, "Municipalidad de Curepto");
+      assert.equal(ficha?.detalle.MontoEstimado, 5500000);
+      assert.ok(ficha?.detalle.Fechas?.FechaCierre, "el cierre es lo que más se necesita");
+      assert.equal(ficha?.detalle.Items?.Listado?.[0].NombreProducto, "Resmas de papel");
+    });
+
+    test("sin ticket pasa lo mismo: la base manda", async () => {
+      delete process.env.MP_API_TICKET;
+      const ficha = await obtenerFicha("7001-1-LE26");
+      assert.equal(ficha?.fuente, "base-parcial");
+    });
+
+    test("una licitación que no está en ninguna parte sigue siendo 404, no un error", async () => {
+      delete process.env.MP_API_TICKET;
+      assert.equal(await obtenerFicha("7999-9-LE26"), null);
+    });
+
+    test("si la API falla y no hay nada guardado, el error se propaga: no hay qué mostrar", async () => {
+      process.env.MP_API_BASE = API_CAIDA;
+      process.env.MP_API_TICKET = "ticket-de-prueba";
+      await assert.rejects(() => obtenerFicha("7998-9-LE26"), /No se pudo consultar Mercado Público/);
+    });
+
+    test("un código con formato inválido no llega ni a la base", async () => {
+      assert.equal(await obtenerFicha("no-es-un-codigo"), null);
     });
   });
 });

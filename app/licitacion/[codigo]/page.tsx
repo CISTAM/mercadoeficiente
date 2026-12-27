@@ -68,9 +68,17 @@ export default async function FichaLicitacion(props: Props) {
   const estado = estadoTexto(d.CodigoEstado, d.Estado) ?? "Sin estado";
   const items = d.Items?.Listado ?? [];
   const adjudicados = items.filter((i) => i.Adjudicacion?.NombreProveedor);
+  // Con la ficha parcial no se puede afirmar lo que no está guardado: un dato
+  // vacío significa "no lo tenemos", no "el organismo no lo informó".
+  const parcial = ficha.fuente === "base-parcial";
   const duracion = d.TiempoDuracionContrato
     ? `${d.TiempoDuracionContrato} ${UNIDADES_TIEMPO[d.UnidadTiempoDuracionContrato ?? 0] ?? ""}`.trim()
     : null;
+
+  const hayGenerales = Boolean(
+    c.NombreOrganismo || c.NombreUnidad || c.RutUnidad || c.DireccionUnidad ||
+    c.ComunaUnidad || c.RegionUnidad || d.Tipo || d.FuenteFinanciamiento || duracion,
+  );
 
   return (
     <article>
@@ -85,11 +93,22 @@ export default async function FichaLicitacion(props: Props) {
         {c.RegionUnidad && <span>{c.RegionUnidad}</span>}
       </p>
 
+      {ficha.fuente === "base-parcial" && (
+        <p className="aviso" role="status">
+          Mercado Público no respondió, así que esta ficha se armó con lo que guardamos del listado
+          {ficha.actualizado ? ` el ${formatearFechaChile(ficha.actualizado)}` : ""}. Faltan las fechas de preguntas,
+          el financiamiento y la duración del contrato. Están en el sitio oficial, con el enlace de más abajo.
+        </p>
+      )}
+
       <div className="ficha-grid">
         <div>
           <section className="tarjeta">
             <h2>Información general</h2>
             {d.Descripcion && <p className="descripcion">{d.Descripcion}</p>}
+            {!hayGenerales && !d.Descripcion && (
+              <p>Estos datos vienen del detalle de la licitación, que no pudimos consultar. Están en la ficha oficial.</p>
+            )}
             <dl className="datos">
               <Dato etiqueta="Organismo">
                 {c.NombreOrganismo && c.CodigoOrganismo && PATRON_ORGANISMO.test(c.CodigoOrganismo) ? (
@@ -117,12 +136,16 @@ export default async function FichaLicitacion(props: Props) {
                 {moneda === "CLP" && <Dato etiqueta="Neto (referencial)">{formatearMonto(neto)}</Dato>}
                 {moneda === "CLP" && <Dato etiqueta="IVA 19% (referencial)">{formatearMonto(iva)}</Dato>}
               </dl>
+            ) : parcial ? (
+              <p>No tenemos el monto guardado. Puede que el organismo no lo haya informado; el dato está en la ficha oficial.</p>
             ) : (
               <p>El organismo no informó un monto estimado.</p>
             )}
-            <p className="nota compacto">
-              El neto y el IVA son un cálculo referencial (total / 1,19), no un valor oficial.
-            </p>
+            {Boolean(d.MontoEstimado) && (
+              <p className="nota compacto">
+                El neto y el IVA son un cálculo referencial (total / 1,19), no un valor oficial.
+              </p>
+            )}
           </section>
 
           <section className="tarjeta">
@@ -134,6 +157,11 @@ export default async function FichaLicitacion(props: Props) {
               <Dato etiqueta="Cierre de ofertas">{formatearFechaChile(cierre)}</Dato>
               <Dato etiqueta="Adjudicación (estimada)">{formatearFechaChile(fechaMercadoPublico(f.FechaAdjudicacion))}</Dato>
             </dl>
+            {parcial && (
+              <p className="nota compacto">
+                Las fechas en N/A no están guardadas; eso no quiere decir que no existan.
+              </p>
+            )}
           </section>
 
           {items.length > 0 && (
@@ -211,6 +239,7 @@ export default async function FichaLicitacion(props: Props) {
           </section>
           <p className="nota">
             Fuente: Dirección ChileCompra. Actualizado {formatearFechaChile(ficha.actualizado)}.
+            {ficha.fuente === "base-parcial" && " Ficha incompleta: Mercado Público no respondió."}
           </p>
         </aside>
       </div>
