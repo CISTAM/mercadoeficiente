@@ -41,10 +41,9 @@ export default async function PaginaRubro(props: Props) {
   if (!r) notFound();
 
   const sql = db();
-  const [abiertas, recientes] = await Promise.all([
-    buscar(sql, { rubro: r.codigo, estado: "abiertas", orden: "cierre" }),
-    buscar(sql, { rubro: r.codigo, estado: "todas", orden: "recientes" }),
-  ]);
+  // Una tras otra, nunca con Promise.all: ver `db()` en lib/db.ts.
+  const abiertas = await buscar(sql, { rubro: r.codigo, estado: "abiertas", orden: "cierre" });
+  const recientes = await buscar(sql, { rubro: r.codigo, estado: "todas", orden: "recientes" });
 
   return (
     <article>

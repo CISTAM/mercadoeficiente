@@ -12,6 +12,16 @@ export function hayBase(): boolean {
 /**
  * Conexión compartida. En Vercel se usa el pooler de Supabase (puerto 6543,
  * modo transacción), que no admite sentencias preparadas.
+ *
+ * Importante: contra ese pooler, las consultas que lanza esta conexión van
+ * **una tras otra, nunca con `Promise.all`**. El pooler atiende tantas
+ * consultas simultáneas como conexiones tenga el pool y deja esperando para
+ * siempre —sin error y sin cerrar— a toda consulta que deba compartir conexión
+ * con otra en vuelo. Medido contra la base de producción el 2026-12-27: con
+ * cinco consultas a la vez responden `max` y el resto nunca vuelve; las mismas
+ * cinco en serie responden en 142 ms cada una. Eso dejaba colgadas la portada
+ * y las páginas de organismo y de rubro, que lanzaban cinco a la vez, mientras
+ * la ficha de licitación (una o dos) funcionaba.
  */
 export function db(): Sql {
   if (conexion) return conexion;

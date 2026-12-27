@@ -43,10 +43,9 @@ export default async function PaginaOrganismo(props: Props) {
   if (!o) notFound();
 
   const sql = db();
-  const [abiertas, recientes] = await Promise.all([
-    buscar(sql, { organismo: o.codigo, estado: "abiertas", orden: "cierre" }),
-    buscar(sql, { organismo: o.codigo, estado: "todas", orden: "recientes" }),
-  ]);
+  // Una tras otra, nunca con Promise.all: ver `db()` en lib/db.ts.
+  const abiertas = await buscar(sql, { organismo: o.codigo, estado: "abiertas", orden: "cierre" });
+  const recientes = await buscar(sql, { organismo: o.codigo, estado: "todas", orden: "recientes" });
   const monto = o.monto_total === null ? null : Number(o.monto_total);
 
   return (

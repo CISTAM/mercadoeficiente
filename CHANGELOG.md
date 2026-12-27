@@ -4,6 +4,17 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.12.2] - 2026-12-27
+
+### Fixed
+
+- La portada, el buscador con filtros y las páginas de organismo, de rubro y de producto se colgaban en producción sin responder nunca ni dar error: el pooler de transacciones de Supabase (puerto 6543, el que usa Vercel) atiende tantas consultas simultáneas como conexiones tenga el pool y deja esperando para siempre a toda consulta que deba compartir conexión con otra en vuelo. Esas páginas lanzaban cinco consultas a la vez contra un pool de tres; la ficha de licitación, con una o dos, era la única que funcionaba. Ahora las consultas van una tras otra en los siete puntos que usaban `Promise.all` (`lib/busqueda.ts`, `lib/directorio.ts`, `app/page.tsx`, `app/organismo/[codigo]/page.tsx`, `app/rubro/[codigo]/page.tsx` y `app/sitemap.ts`), con el porqué documentado en `db()`.
+- El mismo cuelgue detenía el build en "Collecting page data", porque el prerenderizado de `/sitemap.xml` consulta la base.
+
+### Changed
+
+- `lib/db.ts`: `db()` documenta la regla de no usar `Promise.all` sobre esa conexión, con la medición que la respalda.
+
 ## [5.12.1] - 2026-12-27
 
 ### Changed
@@ -193,6 +204,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.12.2]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.12.1...v5.12.2
 [5.12.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.12.0...v5.12.1
 [5.12.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.11.0...v5.12.0
 [5.11.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.10.0...v5.11.0

@@ -18,11 +18,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ];
   if (!hayBase()) return fijas;
   try {
-    const [filas, directorio, productos] = await Promise.all([
-      codigosParaSitemap(db()),
-      codigosDirectorio(db()),
-      codigosProductos(db()).catch(() => [] as string[]), // sin la migración 003 la tabla no existe
-    ]);
+    // Una tras otra, nunca con Promise.all: ver `db()` en lib/db.ts.
+    const filas = await codigosParaSitemap(db());
+    const directorio = await codigosDirectorio(db());
+    // Sin la migración 003 la tabla no existe.
+    const productos = await codigosProductos(db()).catch(() => [] as string[]);
     return [
       ...fijas,
       ...directorio.organismos.map((codigo) => ({
