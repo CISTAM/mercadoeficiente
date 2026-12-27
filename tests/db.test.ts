@@ -14,9 +14,10 @@ import { cerrarDb, db, type Sql } from "../lib/db.ts";
 import { codigosDirectorio, listarOrganismos, listarRubros, obtenerOrganismo, obtenerRubro } from "../lib/directorio.ts";
 import { diaChile } from "../lib/fechas.ts";
 import { consultasUsadasHoy, ejecutarIngesta } from "../lib/ingesta.ts";
+import { ejecutarIngestaCompraAgil } from "../lib/ingestaCompraAgil.ts";
 import type { LicitacionApi } from "../lib/mercadoPublico.ts";
 import { migrar } from "../scripts/migrar.ts";
-import { apiFalsa, detalles, itemListado } from "./datos-prueba.ts";
+import { apiFalsa, compraAgilFalsa, detalles, itemCA, itemListado } from "./datos-prueba.ts";
 
 const hayBase = Boolean(process.env.DATABASE_URL);
 if (!hayBase && process.env.CI) throw new Error("Falta DATABASE_URL en CI: el servicio postgres no está configurado.");
@@ -29,7 +30,7 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
     sql = db();
     await sql.unsafe("drop schema public cascade; create schema public;");
     const aplicadas = await migrar(sql);
-    assert.deepEqual(aplicadas, ["001_inicial.sql", "002_archivos_procesados.sql", "003_agregados_licitaciones.sql", "004_presupuesto_licitaciones.sql", "005_agregados_ordenes.sql"]);
+    assert.deepEqual(aplicadas, ["001_inicial.sql", "002_archivos_procesados.sql", "003_agregados_licitaciones.sql", "004_presupuesto_licitaciones.sql", "005_agregados_ordenes.sql", "006_compras_agiles.sql"]);
     assert.deepEqual(await migrar(sql), [], "migrar dos veces no reaplica");
   });
 
@@ -497,5 +498,188 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
     assert.equal(r.coinciden, 0);
     const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from licitaciones`;
     assert.equal(n, 3, "las tablas siguen ahí");
+  });
+
+  // ─── Compra Ágil ─────────────────────────────────────────────────────────
+
+  describe("ingesta de Compra Ágil", () => {
+    const abiertas = (n: number) => compraAgilFalsa({ total: n });
+
+    const limpiar = async () => {
+      await sql`delete from compras_agiles`;
+      await sql`update consultas_api set usadas = 0, usadas_compra_agil = 0`;
+    };
+
+    test("recorre el listado entero, página por página, y guarda lo que trae", async () => {
+      await limpiar();
+      const api = abiertas(23);
+      const r = await ejecutarIngestaCompraAgil({ sql, ticket, fetch: api.fetch, pausaMs: 0, presupuesto: 100 });
+      // 23 compras a 50 por página son una sola página; el presupuesto que
+      // sobra se va en detalles, que la API falsa no conoce.
+      assert.equal(r.paginas, 1);
+      assert.equal(r.enListado, 23);
+      assert.equal(r.nuevas, 23);
+      const [{ cuenta }] = await sql<{ cuenta: number }[]>`select count(*)::int as cuenta from compras_agiles`;
+      assert.equal(cuenta, 23);
+      const [fila] = await sql<{ region: string; fecha_cierre: Date; estado: string }[]>`
+        select region, fecha_cierre, estado from compras_agiles limit 1`;
+      assert.equal(fila.estado, "publicada");
+      assert.equal(fila.region, "Región del Libertador General Bernardo O´Higgins");
+      // La hora del cierre no se corrió: 13:00 UTC es 13:00 UTC.
+      assert.equal(fila.fecha_cierre.toISOString(), "2026-12-29T13:00:00.000Z");
+    });
+
+    test("más de una página: pide las que hagan falta y no una de más", async () => {
+      await limpiar();
+      const api = abiertas(120);
+      const r = await ejecutarIngestaCompraAgil({ sql, ticket, fetch: api.fetch, pausaMs: 0, presupuesto: 100 });
+      assert.equal(r.paginas, 3, "120 a 50 por página son 3 páginas");
+      assert.equal(r.enListado, 120);
+      const paginas = api.llamadas.filter((l) => !l.url.pathname.match(/\/compra-agil\/.+/));
+      assert.equal(paginas.length, 3, "ni una consulta de listado de más");
+    });
+
+    test("el presupuesto corta el listado y lo dice, en vez de creer que terminó", async () => {
+      await limpiar();
+      const api = abiertas(500);
+      const r = await ejecutarIngestaCompraAgil({ sql, ticket, fetch: api.fetch, pausaMs: 0, presupuesto: 3 });
+      assert.equal(r.consultas, 3);
+      assert.equal(r.paginas, 3);
+      assert.match(r.cortadaPor ?? "", /presupuesto/);
+      assert.equal(r.enListado, 150);
+    });
+
+    test("el detalle trae los productos y se puede volver a guardar sin duplicarlos", async () => {
+      await limpiar();
+      const codigo = "1000-1-COT26";
+      const conProductos = itemCA(codigo, {
+        descripcion: "Construcción de estructura metálica",
+        productos_solicitados: [
+          { codigo_producto: 80111618, nombre: "Servicios temporales", cantidad: 5, unidad_medida: "EA" },
+          { codigo_producto: 72102900, nombre: "Mantención", cantidad: 1, unidad_medida: "UN" },
+        ],
+      });
+      const api = compraAgilFalsa({ total: 1, detalles: { [codigo]: conProductos } });
+      const r = await ejecutarIngestaCompraAgil({ sql, ticket, fetch: api.fetch, pausaMs: 0, presupuesto: 10 });
+      assert.equal(r.detalladas, 1);
+      assert.equal(r.productos, 2);
+      const [fila] = await sql<{ descripcion: string; detalle_en: Date | null }[]>`
+        select descripcion, detalle_en from compras_agiles where codigo = ${codigo}`;
+      assert.equal(fila.descripcion, "Construcción de estructura metálica");
+      assert.notEqual(fila.detalle_en, null);
+      const rubros = await sql<{ rubro: string }[]>`
+        select left(codigo_producto, 2) as rubro from compras_agiles_productos
+        where codigo_compra = ${codigo} order by correlativo`;
+      assert.deepEqual(rubros.map((f) => f.rubro), ["80", "72"], "el rubro sale de los dos primeros dígitos");
+
+      // Segunda corrida: ya tiene detalle, así que no lo vuelve a pedir.
+      const r2 = await ejecutarIngestaCompraAgil({ sql, ticket, fetch: api.fetch, pausaMs: 0, presupuesto: 10 });
+      assert.equal(r2.detalladas, 0, "no se gasta cuota en lo que ya está");
+      const [{ cuenta }] = await sql<{ cuenta: number }[]>`
+        select count(*)::int as cuenta from compras_agiles_productos where codigo_compra = ${codigo}`;
+      assert.equal(cuenta, 2, "los productos se reemplazan, no se acumulan");
+    });
+
+    test("un cambio de estado hace que el detalle se vuelva a pedir", async () => {
+      await limpiar();
+      const codigo = "1000-1-COT26";
+      const api = compraAgilFalsa({ total: 1, detalles: { [codigo]: itemCA(codigo) } });
+      await ejecutarIngestaCompraAgil({ sql, ticket, fetch: api.fetch, pausaMs: 0, presupuesto: 10 });
+      const [antes] = await sql<{ detalle_en: Date | null }[]>`select detalle_en from compras_agiles where codigo = ${codigo}`;
+      assert.notEqual(antes.detalle_en, null);
+
+      const cerrada = compraAgilFalsa({
+        total: 1,
+        item: () => itemCA(codigo, { estado: { id_estado: 3, codigo: "cerrada", glosa: "Cerrada" } }),
+      });
+      // Solo el listado: con 1 consulta no alcanza a pedir el detalle.
+      const r = await ejecutarIngestaCompraAgil({ sql, ticket, fetch: cerrada.fetch, pausaMs: 0, presupuesto: 1 });
+      assert.equal(r.nuevas, 0, "es la misma compra, no una nueva");
+      const [despues] = await sql<{ detalle_en: Date | null; estado: string }[]>`
+        select detalle_en, estado from compras_agiles where codigo = ${codigo}`;
+      assert.equal(despues.estado, "cerrada");
+      assert.equal(despues.detalle_en, null, "cambió de estado: hay que mirarla de nuevo");
+    });
+
+    test("la que desaparece del listado de abiertas se marca para refrescar", async () => {
+      await limpiar();
+      const api = compraAgilFalsa({ total: 2, detalles: { "1000-1-COT26": itemCA("1000-1-COT26"), "1001-1-COT26": itemCA("1001-1-COT26") } });
+      await ejecutarIngestaCompraAgil({ sql, ticket, fetch: api.fetch, pausaMs: 0, presupuesto: 10 });
+      const detalladas = await sql<{ codigo: string }[]>`select codigo from compras_agiles where detalle_en is not null order by codigo`;
+      assert.equal(detalladas.length, 2);
+
+      // Ahora solo aparece una: la otra cerró y hay que dejar de ofrecerla.
+      const soloUna = compraAgilFalsa({ total: 1, item: () => itemCA("1000-1-COT26") });
+      await ejecutarIngestaCompraAgil({ sql, ticket, fetch: soloUna.fetch, pausaMs: 0, presupuesto: 1 });
+      const [fuera] = await sql<{ detalle_en: Date | null }[]>`select detalle_en from compras_agiles where codigo = ${"1001-1-COT26"}`;
+      assert.equal(fuera.detalle_en, null);
+    });
+
+    test("la cuota se cuenta aparte de la de licitaciones y respeta el techo común", async () => {
+      await limpiar();
+      const api = abiertas(10);
+      await ejecutarIngestaCompraAgil({ sql, ticket, fetch: api.fetch, pausaMs: 0, presupuesto: 4 });
+      const hoy = diaChile(new Date());
+      const [fila] = await sql<{ usadas: number; usadas_compra_agil: number }[]>`
+        select usadas, usadas_compra_agil from consultas_api where dia = ${hoy}::date`;
+      assert.equal(fila.usadas, 0, "la columna de licitaciones no se toca");
+      assert.equal(fila.usadas_compra_agil, 4);
+
+      // El techo compartido manda aunque el tope propio de Compra Ágil sobre.
+      await sql`update consultas_api set usadas = 9000 where dia = ${hoy}::date`;
+      const r = await ejecutarIngestaCompraAgil({
+        sql,
+        ticket,
+        fetch: api.fetch,
+        pausaMs: 0,
+        presupuesto: 50,
+        limiteDiario: 1500,
+        topeCombinado: 9000,
+      });
+      assert.equal(r.consultas, 0);
+      assert.match(r.cortadaPor ?? "", /techo compartido/);
+    });
+
+    test("el límite diario propio corta aunque haya techo de sobra", async () => {
+      await limpiar();
+      const api = abiertas(10);
+      const r = await ejecutarIngestaCompraAgil({
+        sql,
+        ticket,
+        fetch: api.fetch,
+        pausaMs: 0,
+        presupuesto: 50,
+        limiteDiario: 0,
+      });
+      assert.equal(r.consultas, 0);
+      assert.match(r.cortadaPor ?? "", /límite diario/);
+    });
+
+    test("un 429 corta la corrida en vez de seguir gastando cuota", async () => {
+      await limpiar();
+      // El listado pasa y los detalles dan 429: así se ve que corta al primero
+      // en vez de quemar el presupuesto entero en consultas que ya sabemos que
+      // van a fallar.
+      const api = compraAgilFalsa({
+        total: 5,
+        detalles: Object.fromEntries([0, 1, 2, 3, 4].map((i) => [`${1000 + i}-1-COT26`, itemCA(`${1000 + i}-1-COT26`)])),
+        fallarCon: (url) => (/\/compra-agil\/.+/.test(url.pathname) ? { status: 429, mensaje: "Límite diario alcanzado" } : null),
+      });
+      const r = await ejecutarIngestaCompraAgil({ sql, ticket, fetch: api.fetch, pausaMs: 0, presupuesto: 10 });
+      assert.equal(r.paginas, 1, "el listado sí pasó");
+      assert.equal(r.enListado, 5);
+      assert.equal(r.errores, 1, "corta al primero, no insiste");
+      assert.match(r.cortadaPor ?? "", /429/);
+      assert.ok(r.consultas < 10, "no se gastó el presupuesto entero en errores");
+    });
+
+    test("sin ticket válido la corrida se corta y lo dice", async () => {
+      await limpiar();
+      const api = abiertas(5);
+      const r = await ejecutarIngestaCompraAgil({ sql, ticket: "otro", fetch: api.fetch, pausaMs: 0, presupuesto: 10 });
+      assert.equal(r.paginas, 0);
+      assert.equal(r.errores, 1);
+      assert.match(r.cortadaPor ?? "", /401/);
+    });
   });
 });

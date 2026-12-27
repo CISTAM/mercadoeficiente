@@ -4,6 +4,21 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.16.0] - 2026-12-27
+
+### Added
+
+- **Ingesta de Compra Ágil** (`lib/compraAgil.ts`, `lib/ingestaCompraAgil.ts`, `scripts/ingestaCompraAgil.ts`, migración `006_compras_agiles.sql`). Es la mitad que faltaba para el paso 6 de la Fase 7: la compra ágil abierta no se puede cruzar con el perfil si no está en nuestra base, porque la lista se arma con una consulta a Postgres y no llamando a la API en cada visita, que reventaría la cuota.
+- Tablas `compras_agiles` y `compras_agiles_productos`, con su `tsvector` de búsqueda igual que `licitaciones` y el rubro indexado por los dos primeros dígitos del UNSPSC. Tabla propia y no una vista de `licitaciones`: acá hay cotizaciones y llamados, no ofertas ni adjudicación, el monto es un disponible y no un estimado, y el ciclo dura días y no meses.
+- La corrida baja **el listado entero de abiertas en cada pasada** (unas 1.900 compras, 38 consultas a 50 por página) y además pide **el detalle con un tope por corrida**, que es de donde salen los `productos_solicitados` con su UNSPSC: valen el 45 % del calce y una compra ágil cierra en 2 a 5 días, así que alcanza a tener sus productos antes de cerrar. Decisión del dueño del repo.
+- Cuota en columna propia (`consultas_api.usadas_compra_agil`), con tope diario propio **y** un techo para las dos ingestas juntas. Es el mismo ticket, pero no sabemos si las dos API comparten las 10.000 diarias: la guía no lo dice y la respuesta no trae cabeceras de cuota. El techo es prudencia, no certeza.
+- El workflow `Ingesta` suma un job `compra-agil` que corre después del de licitaciones. Va aparte y no como un paso más: son dos API distintas y un fallo de una no tiene por qué dejar en rojo a la otra.
+- 14 pruebas nuevas en `tests/compra-agil.test.ts` y 10 contra Postgres en `tests/db.test.ts`: el ticket viaja en la cabecera y nunca en la URL, el tamaño de página se acota antes de salir, `cambio_desde` y `ttl_cambio_ms` no se mandan juntos, una respuesta `success: "NOK"` con 200 no se toma por buena, el presupuesto corta el listado y lo dice, un cambio de estado obliga a volver a pedir el detalle, la que desaparece del listado se marca para refrescar, un 429 corta al primer error y el contador de Compra Ágil no toca el de licitaciones. Quedan 102 pruebas.
+
+### Fixed
+
+- **Las fechas de Compra Ágil se leen en UTC, no en hora de Chile.** La API v1 manda las suyas sin zona en hora de Chile y `fechaMercadoPublico()` las corrige; la v2 las manda en UTC, con `Z` o sin ella, así que aplicarle la misma función habría corrido todos los cierres tres horas y un cierre de mañana a las 09:00 habría aparecido como hoy a las 06:00. Se comprobó con `ttl_cambio_ms`, que el servidor calcula contra su propio reloj: a las 20:16 UTC (17:16 en Chile), con la compra más nueva marcada a las 16:45, pedir las 3 últimas horas devolvió 0 y pedir las 6 la devolvió. Hay una prueba que fija la diferencia entre las dos API para que nadie la "arregle" copiando la otra.
+
 ## [5.15.2] - 2026-12-27
 
 ### Changed
@@ -269,6 +284,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.16.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.15.2...v5.16.0
 [5.15.2]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.15.1...v5.15.2
 [5.15.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.15.0...v5.15.1
 [5.15.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.14.0...v5.15.0
