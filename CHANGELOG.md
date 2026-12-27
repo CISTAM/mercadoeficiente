@@ -4,6 +4,12 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.18.1] - 2026-12-27
+
+### Changed
+
+- **`PLAN.md`: el corte de despliegues de Vercel estaba mal diagnosticado, y ya está arreglado.** No empezó el 22 de diciembre sino el **27 a las 15:24**, entre el PR #22 y el PR #23, que es justo cuando el repo se trasladó de `dannlebeau` a `CISTAM`. El diagnóstico anterior se apoyaba solo en los despliegues que Vercel registra en GitHub, y resulta que un despliegue puede no quedar registrado ahí: producción servía la 5.12.0, no la 5.5.0 que decían esos registros. Se comprueba probando rutas que existan en una versión y no en la otra —`/producto/[unspsc]` responde 200 y `/mi-lista` da 404—, no mirando la API de deployments. El proyecto quedó reconectado a `CISTAM/mercadoeficiente` en el panel de Vercel; no hubo nada que cambiar en el código. Quedan anotadas las dos trampas de salida: *Redeploy* reconstruye el commit viejo aunque el build salga verde, y reconectar no despliega por sí solo, así que son los 26 commits atrasados los que se van con el primer merge posterior.
+
 ## [5.18.0] - 2026-12-27
 
 ### Fixed
@@ -346,6 +352,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.18.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.18.0...v5.18.1
 [5.18.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.17.2...v5.18.0
 [5.17.2]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.17.1...v5.17.2
 [5.17.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.17.0...v5.17.1
