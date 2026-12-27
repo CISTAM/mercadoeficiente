@@ -4,6 +4,12 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.17.2] - 2026-12-27
+
+### Changed
+
+- **`PLAN.md`: Compra Ágil ya está cargada en producción, verificada con datos reales.** La ingesta se disparó a mano y dejó 1.888 compras ágiles abiertas (1.846 con cierre por delante), 112 con detalle y 238 productos, sin errores; con eso quedaron creadas las tablas de la migración `006`, que hasta ahora no existían en la base. El paso 6 de la Fase 7 se había dado por bueno interceptando la respuesta de `/api/lista` con CDP, justamente porque la tabla faltaba; ahora se comprobó sin interceptar nada, con el sitio construido en local contra la base de verdad. Se anotó también que el corte de despliegues de Vercel sigue igual al 2026-12-27 21:40 UTC, con un matiz que antes no se podía afirmar: los datos ya están, así que lo único que falta para que se vean es el despliegue.
+
 ## [5.17.1] - 2026-12-27
 
 ### Fixed
@@ -323,6 +329,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.17.2]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.17.1...v5.17.2
 [5.17.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.17.0...v5.17.1
 [5.17.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.16.0...v5.17.0
 [5.16.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.15.2...v5.16.0
