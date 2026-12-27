@@ -1179,5 +1179,41 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
       const r = await resumenDeProveedor(sql, "78.307.503-2");
       assert.equal(r.ofertadas, 5);
     });
+
+    test("la misma licitación en dos meses es UNA oferta, no dos", async () => {
+      // Una licitación aparece en el CSV de varios meses: se publica en uno y
+      // se adjudica en otro. Contarla por mes diría que ofertó el doble.
+      const mes = async (m: number, sel: string, adj: string) => {
+        async function* gen() {
+          yield ["F-6-LE26", "ORG4", "44121500", "78.307.503-2", "4000", sel, adj, "9000", "Mi Empresa"];
+          yield ["F-6-LE26", "ORG4", "44121500", "11.111.111-1", "4500", sel === S ? N : S, sel === S ? "" : "4500", "9000", "Otro"];
+        }
+        await procesarMes(sql, { columnas: ENC, indice: indiceColumnas(ENC), filas: gen() }, 2025, m, `"m${m}"`);
+      };
+      // Julio: abierta, nadie adjudicado todavía. Agosto: se la ganó él.
+      await mes(7, N, "");
+      await mes(8, S, "4000");
+      const r = await resumenDeProveedor(sql, "78.307.503-2");
+      assert.equal(r.ofertadas, 6); // las 5 de junio + esta, no 7
+      const h = await historialDeProveedor(sql, "78.307.503-2");
+      const f = h.filter((x) => x.codigo === "F-6-LE26");
+      assert.equal(f.length, 1);
+      assert.equal(f[0].gano, true); // queda el estado de agosto
+      assert.equal(f[0].adjudicado, 4000);
+    });
+
+    test("un archivo más viejo NO pisa el resultado ya adjudicado", async () => {
+      // La carga histórica retrocede del mes actual hacia atrás, así que sin
+      // cuidado un CSV viejo devolvería la licitación a "abierta, sin ganador".
+      async function* gen() {
+        yield ["F-6-LE26", "ORG4", "44121500", "78.307.503-2", "4000", N, "", "9000", "Mi Empresa"];
+      }
+      await procesarMes(sql, { columnas: ENC, indice: indiceColumnas(ENC), filas: gen() }, 2025, 5, '"m5"');
+      const h = await historialDeProveedor(sql, "78.307.503-2");
+      const f = h.find((x) => x.codigo === "F-6-LE26")!;
+      assert.equal(f.gano, true, "el mes 5 no debe pisar lo que dijo el mes 8");
+      assert.equal(f.anio, 2025);
+      assert.equal(f.mes, 8);
+    });
   });
 });

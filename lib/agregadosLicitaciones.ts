@@ -362,7 +362,29 @@ export async function guardarMes(sql: Sql, anio: number, mes: number, r: Resulta
         aproximados: o.aproximados,
         producto: o.producto,
       }));
-      await tx`insert into ofertas ${tx(filas)}`;
+      // Upsert y no un insert a secas: una misma licitación aparece en el CSV
+      // de VARIOS meses —se publica en uno y se adjudica en otro—, así que el
+      // par (licitación, proveedor) choca entre archivos. Es la misma oferta
+      // vista dos veces, no dos ofertas, y por eso la clave no lleva el mes.
+      //
+      // El `where` se queda con la versión más nueva pase lo que pase: la carga
+      // histórica retrocede del mes actual hacia atrás, así que sin él un
+      // archivo viejo pisaría el resultado ya adjudicado con el estado de
+      // cuando la licitación todavía estaba abierta.
+      await tx`
+        insert into ofertas ${tx(filas)}
+        on conflict (codigo_licitacion, rut) do update set
+          anio = excluded.anio,
+          mes = excluded.mes,
+          organismo = excluded.organismo,
+          monto = excluded.monto,
+          lineas = excluded.lineas,
+          gano = excluded.gano,
+          adjudicado = excluded.adjudicado,
+          aproximados = excluded.aproximados,
+          producto = excluded.producto
+        where (excluded.anio, excluded.mes) >= (ofertas.anio, ofertas.mes)
+      `;
     }
     // Los nombres no se borran por mes: un proveedor que dejó de ofertar sigue
     // apareciendo como competidor en las licitaciones viejas, y sin su nombre

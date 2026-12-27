@@ -33,6 +33,10 @@ create table ofertas (
   aproximados       integer  not null default 0 check (aproximados >= 0),
   -- UNSPSC de su línea más cara, para decir qué vendía sin guardar todas.
   producto          text,
+  -- La clave NO lleva el mes: una misma licitación aparece en el CSV de varios
+  -- meses, porque se publica en uno y se adjudica en otro, y eso es la misma
+  -- oferta vista dos veces. Incluir el mes la contaría dos veces y diría que el
+  -- proveedor ofertó el doble. Al cargar se conserva la versión más nueva.
   primary key (codigo_licitacion, rut)
 );
 

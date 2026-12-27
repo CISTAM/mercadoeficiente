@@ -14,6 +14,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 
 ### Fixed
 
+- **Una misma licitación aparece en el CSV de varios meses**, porque se publica en uno y se adjudica en otro, así que el par (licitación, proveedor) choca entre archivos. La clave de `ofertas` **no lleva el mes**: es la misma oferta vista dos veces, no dos ofertas, e incluir el mes diría que el proveedor ofertó el doble. Al cargar se hace upsert y se conserva **la versión más nueva**, con una condición explícita y no por orden de llegada: la carga histórica retrocede del mes actual hacia atrás, así que sin ella un archivo viejo devolvería a "abierta, sin ganador" una licitación ya adjudicada. Lo pilló CI, no el diseño.
 - **El historial del proveedor en "Mi lista" nunca devolvió nada, desde que se escribió** (`lib/agregadosLicitaciones.ts`, `app/api/lista/route.ts` por la vía del dato). `/api/lista` normaliza el RUT de la cabecera a `78307503-2` y la base lo guardaba como `78.307.503-2`, tal como lo escribe la fuente, así que la consulta buscaba un RUT que no existía. Medido sobre los datos reales: de los 89.157 RUT guardados, **89.020 traían puntos y 137 no**, y **3.585 terminaban en `k` minúscula**. El error estaba tapado por el de 5.18.0: aunque el RUT hubiera calzado, las victorias estaban todas en cero, así que el resultado vacío no llamaba la atención. Ahora el RUT se canoniza **al ingerir**, de modo que la base guarda una sola forma, y `winRateDeProveedor` canoniza también lo que recibe.
 
 ### Changed
