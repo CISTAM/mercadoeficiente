@@ -1318,10 +1318,12 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
       const c = await comoCompra(sql, "ORG-COMPETENCIA", HOY);
       assert.ok(c);
       assert.equal(c.licitaciones, 6);
-      // G-1 y G-3 las gana la más barata; G-2 la más cara. G-4 tiene un solo
-      // oferente y G-5 no tiene ganador, así que ninguna de las dos cuenta.
-      assert.equal(c.conCompetencia, 3);
-      assert.equal(c.ganaElMasBarato, 2 / 3);
+      // Con dos o más ofertas comparables: G-1, G-2, G-3 y G-6. G-4 tiene un
+      // solo oferente y G-5 no tiene ganador, así que ninguna de las dos
+      // cuenta. De esas cuatro, la más barata gana en G-1 (400 contra 600),
+      // G-3 (300 contra 800) y G-6 (500 contra 550); en G-2 gana la más cara.
+      assert.equal(c.conCompetencia, 4);
+      assert.equal(c.ganaElMasBarato, 3 / 4);
       // G-5 quedó sin nada adjudicado: 1 de 6.
       assert.equal(c.sinAdjudicar, 1 / 6);
       assert.equal(c.pagaElPresupuesto, 0.6);
