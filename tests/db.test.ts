@@ -1257,22 +1257,22 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
     const P = "55101500";
     const FILAS2 = [
       // Gana la más barata, y se adjudica el 50 % del presupuesto.
-      ["G-1-LE26", "ORG9", P, "11.111.111-1", "400", S2, "500", "1000"],
-      ["G-1-LE26", "ORG9", P, "22.222.222-2", "600", N2, "", "1000"],
+      ["G-1-LE26", "ORG-COMPETENCIA", P, "11.111.111-1", "400", S2, "500", "1000"],
+      ["G-1-LE26", "ORG-COMPETENCIA", P, "22.222.222-2", "600", N2, "", "1000"],
       // Gana la más CARA: el organismo no decide solo por precio.
-      ["G-2-LE26", "ORG9", P, "11.111.111-1", "900", S2, "900", "1000"],
-      ["G-2-LE26", "ORG9", P, "22.222.222-2", "500", N2, "", "1000"],
+      ["G-2-LE26", "ORG-COMPETENCIA", P, "11.111.111-1", "900", S2, "900", "1000"],
+      ["G-2-LE26", "ORG-COMPETENCIA", P, "22.222.222-2", "500", N2, "", "1000"],
       // Gana la más barata.
-      ["G-3-LE26", "ORG9", P, "22.222.222-2", "300", S2, "400", "1000"],
-      ["G-3-LE26", "ORG9", P, "11.111.111-1", "800", N2, "", "1000"],
+      ["G-3-LE26", "ORG-COMPETENCIA", P, "22.222.222-2", "300", S2, "400", "1000"],
+      ["G-3-LE26", "ORG-COMPETENCIA", P, "11.111.111-1", "800", N2, "", "1000"],
       // Un solo oferente: no entra en "¿gana la más barata?".
-      ["G-4-LE26", "ORG9", P, "11.111.111-1", "700", S2, "700", "1000"],
+      ["G-4-LE26", "ORG-COMPETENCIA", P, "11.111.111-1", "700", S2, "700", "1000"],
       // Desierta: nadie seleccionado.
-      ["G-5-LE26", "ORG9", P, "11.111.111-1", "600", N2, "", "1000"],
-      ["G-5-LE26", "ORG9", P, "22.222.222-2", "650", N2, "", "1000"],
+      ["G-5-LE26", "ORG-COMPETENCIA", P, "11.111.111-1", "600", N2, "", "1000"],
+      ["G-5-LE26", "ORG-COMPETENCIA", P, "22.222.222-2", "650", N2, "", "1000"],
       // Sexta, para llegar al mínimo.
-      ["G-6-LE26", "ORG9", P, "11.111.111-1", "500", S2, "600", "1000"],
-      ["G-6-LE26", "ORG9", P, "22.222.222-2", "550", N2, "", "1000"],
+      ["G-6-LE26", "ORG-COMPETENCIA", P, "11.111.111-1", "500", S2, "600", "1000"],
+      ["G-6-LE26", "ORG-COMPETENCIA", P, "22.222.222-2", "550", N2, "", "1000"],
     ];
 
     before(async () => {
@@ -1315,7 +1315,7 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
     });
 
     test("cómo compra el organismo: gana la más barata 2 de 3 veces", async () => {
-      const c = await comoCompra(sql, "ORG9", HOY);
+      const c = await comoCompra(sql, "ORG-COMPETENCIA", HOY);
       assert.ok(c);
       assert.equal(c.licitaciones, 6);
       // G-1 y G-3 las gana la más barata; G-2 la más cara. G-4 tiene un solo
@@ -1330,7 +1330,7 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
     test("los meses recientes NO entran: 'sin adjudicar' sería casi todo", async () => {
       // Medido en producción: 21,4 % en un mes cerrado contra 75,4 % en el mes
       // en curso. Con HOY en 2025-10, el mes 2025-9 todavía no está cerrado.
-      const c = await comoCompra(sql, "ORG9", new Date("2025-10-01T00:00:00Z"));
+      const c = await comoCompra(sql, "ORG-COMPETENCIA", new Date("2025-10-01T00:00:00Z"));
       assert.equal(c, null, "un mes sin cerrar no debe producir estadística");
     });
 
