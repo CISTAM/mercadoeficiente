@@ -33,15 +33,6 @@ create table ofertas (
   aproximados       integer  not null default 0 check (aproximados >= 0),
   -- UNSPSC de su línea más cara, para decir qué vendía sin guardar todas.
   producto          text,
-  -- Presupuesto de la licitación COMPLETA (`MontoEstimado`), repetido en cada
-  -- oferta porque la fila es por oferente. En `agregados_licitaciones` este
-  -- mismo número no sirve para medir si el organismo gasta lo que presupuesta:
-  -- allá la fila es por producto y se compara el presupuesto entero contra lo
-  -- adjudicado de un solo producto, lo que da una mediana de 0,078 medida
-  -- sobre 80.453 grupos. Acá la comparación sí cierra: sumando `adjudicado`
-  -- de todos los oferentes de una licitación se obtiene lo que se adjudicó de
-  -- ese mismo presupuesto. Es nulo cuando el organismo no lo declaró.
-  presupuesto       numeric  check (presupuesto is null or presupuesto >= 0),
   -- La clave NO lleva el mes: una misma licitación aparece en el CSV de varios
   -- meses, porque se publica en uno y se adjudica en otro, y eso es la misma
   -- oferta vista dos veces. Incluir el mes la contaría dos veces y diría que el

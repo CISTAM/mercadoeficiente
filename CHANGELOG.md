@@ -4,13 +4,18 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.20.0] - 2026-12-27
+
+### Added
+
+- **El presupuesto de cada licitación, en la tabla `ofertas`** (`db/migraciones/008_presupuesto_en_ofertas.sql`, `lib/agregadosLicitaciones.ts`). Va en una migración nueva y no editando la 007, que ya está en `main`: `schema_migraciones` registra por nombre de archivo, así que un entorno que ya la hubiera aplicado nunca vería el cambio. Es el `MontoEstimado` de la licitación completa, repetido en cada oferta porque la fila es por oferente. Responde "¿este organismo adjudica lo que presupuesta?", que **`agregados_licitaciones` no puede responder**: allá la fila es por producto, así que la razón compara el presupuesto entero contra lo adjudicado de un solo producto. Medido en producción sobre 80.453 grupos, esa razón da una **mediana de 0,078**, que parece "pagan el 8 % de lo que presupuestan" y en realidad es un artefacto de dividir peras por manzanas. En `ofertas` la comparación cierra: sumando el adjudicado de todos los oferentes de una licitación se obtiene lo que se adjudicó de ese mismo presupuesto. Es nulo cuando el organismo no lo declaró, nunca cero, para no arruinar los promedios.
+
 ## [5.19.0] - 2026-12-27
 
 ### Added
 
 - **Las ofertas de cada licitación: quién participó, a cuánto y si ganó** (`db/migraciones/007_ofertas.sql`, `lib/agregadosLicitaciones.ts`). Hasta ahora solo se guardaba el total mensual por proveedor, que responde "cuántas gané" pero no "contra quién perdí ni a qué precio", que es lo que un proveedor realmente pregunta. El dato ya pasaba por el agregador y se descartaba al cerrar el mes. La tabla `ofertas` lleva **una fila por (licitación, proveedor)** y no por línea de producto, porque ofertar a una licitación es una sola decisión comercial: las líneas se suman en `monto` y se cuentan en `lineas`. Se guarda además el UNSPSC de su línea más cara, lo adjudicado, y cuántos de sus montos venían en notación científica. `proveedores` guarda el nombre aparte: son 34.319 nombres contra 315.000 ofertas, así que repetirlo costaría ~12 MB para nada, y sin él "perdiste contra 76.830.090-9" no le dice nada a nadie.
 - **`lib/proveedor.ts`: la historia de un proveedor desde su RUT**, que es el equivalente a `competitors`, `versus`, `insight` e `history` de oferente.cl, pero sin cuenta. Cuatro consultas: resumen (ofertadas, ganadas, tasa, adjudicado), historial con quién ganó cada licitación y a cuánto, competidores ordenados por cuántas veces le ganaron, y organismos donde compite. **La comparación de precios solo se hace entre ofertas con el mismo número de líneas**: `monto` es la suma de los precios unitarios, así que quien ofertó a 3 de 5 líneas suma menos sin ser más barato, y compararlos diría "ofertaste más barato" de alguien que simplemente ofertó a menos cosas. El resumen informa cuántas perdidas son comparables, en vez de callar la diferencia.
-- **El presupuesto de cada licitación, en la tabla `ofertas`** (`db/migraciones/007_ofertas.sql`). Es el `MontoEstimado` de la licitación completa, repetido en cada oferta porque la fila es por oferente. Responde "¿este organismo adjudica lo que presupuesta?", que **`agregados_licitaciones` no puede responder**: allá la fila es por producto, así que la razón compara el presupuesto entero contra lo adjudicado de un solo producto. Medido en producción sobre 80.453 grupos, esa razón da una **mediana de 0,078**, que parece "pagan el 8 % de lo que presupuestan" y en realidad es un artefacto de dividir peras por manzanas. En `ofertas` la comparación cierra: sumando el adjudicado de todos los oferentes de una licitación se obtiene lo que se adjudicó de ese mismo presupuesto. Es nulo cuando el organismo no lo declaró, nunca cero, para no arruinar los promedios.
 - **`canonizarRut`** (`lib/perfil.ts`): la forma en que se guarda un RUT en la base, sin puntos y con la K en mayúscula. No valida el dígito verificador, a diferencia de `normalizarRut`: un RUT mal digitado en el CSV es la oferta de un proveedor real y descartarla perdería el dato.
 
 ### Fixed
@@ -370,6 +375,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.20.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.19.0...v5.20.0
 [5.19.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.18.1...v5.19.0
 [5.18.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.18.0...v5.18.1
 [5.18.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.17.2...v5.18.0
