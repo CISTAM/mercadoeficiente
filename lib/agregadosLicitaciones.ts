@@ -6,6 +6,7 @@
 // Reusa el lector de `datosAbiertos.ts` y el registro de `archivos.ts`.
 import { registrarArchivo } from "./archivos.ts";
 import { campo, esAproximado, numeroCampo, type Tabla } from "./datosAbiertos.ts";
+import { canonizarRut } from "./perfil.ts";
 import type { Sql } from "./db.ts";
 
 /**
@@ -24,6 +25,7 @@ export const COLUMNAS = {
   organismo: ["CodigoOrganismo", "CodigoUnidad", "RutUnidad"],
   producto: ["CodigoProductoONU"],
   proveedor: ["RutProveedor"],
+  nombre: ["NombreProveedor", "Nombre Proveedor"],
   precio: ["MontoUnitarioOferta"],
   seleccionada: ["Oferta seleccionada"],
   adjudicado: ["MontoLineaAdjudica"],
@@ -97,11 +99,46 @@ export type AgregadoProducto = {
 
 export type WinRate = { rut: string; ofertadas: number; ganadas: number };
 
+/**
+ * Lo que un proveedor ofertó a una licitación: una fila por decisión comercial,
+ * no por línea de producto. Es el dato que responde "contra quién perdí y a
+ * qué precio", y hasta la migración 007 se descartaba al cerrar el mes.
+ */
+export type Oferta = {
+  licitacion: string;
+  rut: string;
+  organismo: string | null;
+  /** Suma de los precios unitarios de sus líneas. Comparable solo dentro de la misma licitación. */
+  monto: number;
+  lineas: number;
+  gano: boolean;
+  adjudicado: number;
+  aproximados: number;
+  /** UNSPSC de su línea más cara: la que mejor describe qué vendía. */
+  producto: string | null;
+};
+
 export type ResultadoMes = {
   filas: number;
   licitaciones: number;
   productos: AgregadoProducto[];
   proveedores: WinRate[];
+  ofertas: Oferta[];
+  /** Nombre de cada proveedor visto este mes, para la tabla `proveedores`. */
+  nombres: { rut: string; nombre: string }[];
+};
+
+/** Lo que se acumula de un par (licitación, proveedor) mientras se recorre el CSV. */
+type Participacion = {
+  gano: boolean;
+  organismo: string | null;
+  monto: number;
+  lineas: number;
+  adjudicado: number;
+  aproximados: number;
+  producto: string | null;
+  /** Precio de su línea más cara, para quedarse con el producto de esa línea. */
+  mayor: number;
 };
 
 type Grupo = {
@@ -137,8 +174,10 @@ export async function agregarMes(tabla: Tabla): Promise<ResultadoMes> {
   const col = resolverColumnas(tabla.indice);
   const ix = tabla.indice;
   const grupos = new Map<string, Grupo>();
-  // (licitación, rut) -> ganó alguna línea
-  const participaciones = new Map<string, boolean>();
+  // (licitación, rut) -> lo que ofertó ese proveedor a esa licitación
+  const participaciones = new Map<string, Participacion>();
+  /** rut -> nombre. Aparte de las ofertas: 34.319 proveedores contra 315.000 ofertas. */
+  const nombres = new Map<string, string>();
   const licitaciones = new Set<string>();
   /** Valores de "Oferta seleccionada" que no se entendieron, para el aviso. */
   const desconocidos = new Map<string, number>();
@@ -151,7 +190,10 @@ export async function agregarMes(tabla: Tabla): Promise<ResultadoMes> {
     const lic = campo(fila, ix, col.licitacion!);
     const org = campo(fila, ix, col.organismo!);
     const prod = campo(fila, ix, col.producto!);
-    const rut = campo(fila, ix, col.proveedor!);
+    const rutCrudo = campo(fila, ix, col.proveedor!);
+    // Se guarda canónico: la fuente mezcla "78.307.503-2" y "78307503-2", y sin
+    // esto la consulta por RUT no encuentra al proveedor que sí está.
+    const rut = rutCrudo ? canonizarRut(rutCrudo) : null;
     const precio = numeroCampo(fila, ix, col.precio!);
     if (!lic) continue;
     licitaciones.add(lic);
@@ -171,7 +213,27 @@ export async function agregarMes(tabla: Tabla): Promise<ResultadoMes> {
     }
     const gano = seleccion === true;
     const clave = `${lic}\u0000${rut}`;
-    participaciones.set(clave, (participaciones.get(clave) ?? false) || gano);
+    let p = participaciones.get(clave);
+    if (!p) {
+      p = { gano: false, organismo: null, monto: 0, lineas: 0, adjudicado: 0, aproximados: 0, producto: null, mayor: 0 };
+      participaciones.set(clave, p);
+    }
+    p.gano ||= gano;
+    p.monto += precio;
+    p.lineas++;
+    if (!p.organismo && org) p.organismo = org;
+    if (esAproximado(fila, ix, col.precio!)) p.aproximados++;
+    // Se guarda el producto de su línea más cara: es la que mejor describe qué
+    // vendía, y guardar todas multiplicaría la tabla por línea de producto.
+    if (prod && precio > p.mayor) {
+      p.mayor = precio;
+      p.producto = prod;
+    }
+    if (gano && col.adjudicado) p.adjudicado += numeroCampo(fila, ix, col.adjudicado) ?? 0;
+    if (col.nombre) {
+      const n = campo(fila, ix, col.nombre);
+      if (n) nombres.set(rut, n);
+    }
 
     if (!org || !prod) continue;
     const kg = `${prod}\u0000${org}`;
@@ -213,12 +275,24 @@ export async function agregarMes(tabla: Tabla): Promise<ResultadoMes> {
   }
 
   const porRut = new Map<string, WinRate>();
-  for (const [clave, gano] of participaciones) {
-    const rut = clave.split("\u0000")[1];
+  const ofertas: Oferta[] = [];
+  for (const [clave, p] of participaciones) {
+    const [licitacion, rut] = clave.split("\u0000");
     const w = porRut.get(rut) ?? { rut, ofertadas: 0, ganadas: 0 };
     w.ofertadas++;
-    if (gano) w.ganadas++;
+    if (p.gano) w.ganadas++;
     porRut.set(rut, w);
+    ofertas.push({
+      licitacion,
+      rut,
+      organismo: p.organismo,
+      monto: p.monto,
+      lineas: p.lineas,
+      gano: p.gano,
+      adjudicado: p.adjudicado,
+      aproximados: p.aproximados,
+      producto: p.producto,
+    });
   }
 
   // Lo que delata al lector roto no es que nadie gane —un mes puede traer puras
@@ -234,7 +308,14 @@ export async function agregarMes(tabla: Tabla): Promise<ResultadoMes> {
     );
   }
 
-  return { filas, licitaciones: licitaciones.size, productos, proveedores: [...porRut.values()] };
+  return {
+    filas,
+    licitaciones: licitaciones.size,
+    productos,
+    proveedores: [...porRut.values()],
+    ofertas,
+    nombres: [...nombres].map(([rut, nombre]) => ({ rut, nombre })),
+  };
 }
 
 const LOTE = 1000;
@@ -244,6 +325,7 @@ export async function guardarMes(sql: Sql, anio: number, mes: number, r: Resulta
   await sql.begin(async (tx) => {
     await tx`delete from agregados_licitaciones where anio = ${anio} and mes = ${mes}`;
     await tx`delete from win_rate_proveedores where anio = ${anio} and mes = ${mes}`;
+    await tx`delete from ofertas where anio = ${anio} and mes = ${mes}`;
     for (let i = 0; i < r.productos.length; i += LOTE) {
       const filas = r.productos.slice(i, i + LOTE).map((a) => ({
         producto: a.producto,
@@ -265,6 +347,29 @@ export async function guardarMes(sql: Sql, anio: number, mes: number, r: Resulta
     for (let i = 0; i < r.proveedores.length; i += LOTE) {
       const filas = r.proveedores.slice(i, i + LOTE).map((w) => ({ rut: w.rut, anio, mes, ofertadas: w.ofertadas, ganadas: w.ganadas }));
       await tx`insert into win_rate_proveedores ${tx(filas)}`;
+    }
+    for (let i = 0; i < r.ofertas.length; i += LOTE) {
+      const filas = r.ofertas.slice(i, i + LOTE).map((o) => ({
+        codigo_licitacion: o.licitacion,
+        rut: o.rut,
+        anio,
+        mes,
+        organismo: o.organismo,
+        monto: o.monto,
+        lineas: o.lineas,
+        gano: o.gano,
+        adjudicado: o.adjudicado,
+        aproximados: o.aproximados,
+        producto: o.producto,
+      }));
+      await tx`insert into ofertas ${tx(filas)}`;
+    }
+    // Los nombres no se borran por mes: un proveedor que dejó de ofertar sigue
+    // apareciendo como competidor en las licitaciones viejas, y sin su nombre
+    // la página mostraría un RUT pelado. Se actualiza el que cambió.
+    for (let i = 0; i < r.nombres.length; i += LOTE) {
+      const filas = r.nombres.slice(i, i + LOTE).map((n) => ({ rut: n.rut, nombre: n.nombre }));
+      await tx`insert into proveedores ${tx(filas)} on conflict (rut) do update set nombre = excluded.nombre, visto = now()`;
     }
   });
 }
@@ -309,10 +414,15 @@ export async function agregadosDeProducto(sql: Sql, producto: string, organismo?
   });
 }
 
-/** Win rate de un proveedor sumando todos los meses guardados. */
+/**
+ * Win rate de un proveedor sumando todos los meses guardados.
+ *
+ * Canoniza el RUT antes de consultar: la tabla lo guarda sin puntos desde la
+ * migración 007, pero quien llama puede traerlo como lo escribió una persona.
+ */
 export async function winRateDeProveedor(sql: Sql, rut: string): Promise<{ ofertadas: number; ganadas: number; tasa: number | null }> {
   const [f] = await sql<{ ofertadas: string | null; ganadas: string | null }[]>`
-    select sum(ofertadas) as ofertadas, sum(ganadas) as ganadas from win_rate_proveedores where rut = ${rut}
+    select sum(ofertadas) as ofertadas, sum(ganadas) as ganadas from win_rate_proveedores where rut = ${canonizarRut(rut)}
   `;
   const ofertadas = Number(f?.ofertadas ?? 0);
   const ganadas = Number(f?.ganadas ?? 0);

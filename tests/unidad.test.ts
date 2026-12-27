@@ -15,6 +15,7 @@ import { indiceColumnas } from "../lib/datosAbiertos.ts";
 import { diaChile, fechaMercadoPublico, fechaParaApi } from "../lib/fechas.ts";
 import { generarIcs, textoIcs } from "../lib/ics.ts";
 import { permiteMenuContextual, SELECTOR_PERMITIDO } from "../lib/menuContextual.ts";
+import { canonizarRut } from "../lib/perfil.ts";
 import { filaDetalle } from "../lib/mercadoPublico.ts";
 import { desglosarIva } from "../lib/montos.ts";
 import { PATRON_PRODUCTO, separarPorMinimo } from "../lib/producto.ts";
@@ -387,4 +388,113 @@ test("fichaDesdeFila pasa los ítems guardados y su adjudicación", () => {
   // Sin proveedor la adjudicación va en null, como la manda la API: así la
   // pantalla muestra "—" y no una adjudicación a nadie.
   assert.equal(items[1].Adjudicacion, null);
+});
+
+// ─── RUT canónico y ofertas por licitación (migración 007) ─────────────────
+
+test("canonizarRut: una sola forma para lo que la fuente escribe de varias maneras", () => {
+  // El caso que rompió la consulta: la base guardaba con puntos y el código
+  // buscaba sin ellos, así que el historial del perfil volvía vacío siempre.
+  assert.equal(canonizarRut("78.307.503-2"), "78307503-2");
+  assert.equal(canonizarRut("78307503-2"), "78307503-2");
+  assert.equal(canonizarRut(" 78.307.503-2 "), "78307503-2");
+  // 3.585 RUT de la fuente terminaban en k minúscula.
+  assert.equal(canonizarRut("92.288.000-k"), "92288000-K");
+  assert.equal(canonizarRut("92288000-K"), "92288000-K");
+  // Sin guion también se entiende.
+  assert.equal(canonizarRut("783075032"), "78307503-2");
+});
+
+test("canonizarRut: NO valida el dígito verificador, a diferencia de normalizarRut", () => {
+  // Un RUT mal digitado en el CSV es una oferta real de un proveedor real:
+  // descartarla perdería el dato. Se guarda limpio y se nota.
+  assert.equal(canonizarRut("78.307.503-9"), "78307503-9");
+  // Lo que no parece un RUT se devuelve entero, no vacío ni nulo.
+  assert.equal(canonizarRut("no soy un rut"), "NOSOYUNRUT");
+  assert.equal(canonizarRut(""), "");
+});
+
+const ENCABEZADO_CON_NOMBRE = [...ENCABEZADO, "NombreProveedor"];
+
+async function tablaConNombre(filas: string[][]) {
+  async function* gen() {
+    yield* filas;
+  }
+  return { columnas: ENCABEZADO_CON_NOMBRE, indice: indiceColumnas(ENCABEZADO_CON_NOMBRE), filas: gen() };
+}
+
+test("agregarMes: una oferta por (licitación, proveedor), con las líneas sumadas", async () => {
+  // Dos líneas del mismo proveedor en la misma licitación son UNA oferta: una
+  // decisión comercial, no dos. El monto se suma y las líneas se cuentan.
+  const r = await agregarMes(
+    await tablaConNombre([
+      ["1-1-LE26", "ORG1", "44121500", "76.830.090-9", "100", "No Seleccionada", "", "1000", "Ferretería Sur"],
+      ["1-1-LE26", "ORG1", "44121501", "76.830.090-9", "250", "No Seleccionada", "", "1000", "Ferretería Sur"],
+      ["1-1-LE26", "ORG1", "44121500", "77.711.273-2", "300", "Seleccionada", "900", "1000", "Insumos Norte"],
+    ]),
+  );
+  assert.equal(r.ofertas.length, 2);
+  const mia = r.ofertas.find((o) => o.rut === "76830090-9")!;
+  assert.equal(mia.licitacion, "1-1-LE26");
+  assert.equal(mia.monto, 350); // 100 + 250
+  assert.equal(mia.lineas, 2);
+  assert.equal(mia.gano, false);
+  assert.equal(mia.adjudicado, 0);
+  assert.equal(mia.organismo, "ORG1");
+  // El producto guardado es el de su línea más cara: la que mejor la describe.
+  assert.equal(mia.producto, "44121501");
+  const rival = r.ofertas.find((o) => o.rut === "77711273-2")!;
+  assert.equal(rival.gano, true);
+  assert.equal(rival.adjudicado, 900);
+  assert.equal(rival.lineas, 1);
+  // Los RUT se guardan canónicos, sin los puntos que trae el CSV.
+  assert.deepEqual(
+    r.ofertas.map((o) => o.rut).sort(),
+    ["76830090-9", "77711273-2"],
+  );
+  assert.deepEqual(
+    r.nombres.sort((a, b) => a.rut.localeCompare(b.rut)),
+    [
+      { rut: "76830090-9", nombre: "Ferretería Sur" },
+      { rut: "77711273-2", nombre: "Insumos Norte" },
+    ],
+  );
+});
+
+test("agregarMes: gana la oferta si GANÓ ALGUNA de sus líneas, no todas", async () => {
+  // Una licitación se adjudica por línea: quedarse con una basta para haber
+  // ganado. Exigir todas marcaría como perdedor a quien se llevó la mitad.
+  const r = await agregarMes(
+    await tablaConNombre([
+      ["5-5-LE26", "ORG9", "44121500", "11.111.111-1", "100", "Seleccionada", "100", "1000", "Uno"],
+      ["5-5-LE26", "ORG9", "44121501", "11.111.111-1", "200", "No Seleccionada", "", "1000", "Uno"],
+    ]),
+  );
+  assert.equal(r.ofertas.length, 1);
+  assert.equal(r.ofertas[0].gano, true);
+  assert.equal(r.ofertas[0].adjudicado, 100);
+  assert.equal(r.ofertas[0].lineas, 2);
+  assert.deepEqual(r.proveedores, [{ rut: "11111111-1", ofertadas: 1, ganadas: 1 }]);
+});
+
+test("agregarMes: sin la columna del nombre no se cae, solo no hay nombres", async () => {
+  // El encabezado viejo no la trae y el agregador tiene que seguir funcionando.
+  const r = await agregarMes(
+    await tablaDe([["7-7-LE26", "ORG1", "44121500", "22.222.222-2", "500", "Seleccionada", "500", "1000"]]),
+  );
+  assert.equal(r.nombres.length, 0);
+  assert.equal(r.ofertas.length, 1);
+  assert.equal(r.ofertas[0].rut, "22222222-2");
+});
+
+test("agregarMes: las líneas aproximadas se cuentan en la oferta", async () => {
+  const r = await agregarMes(
+    await tablaDe([
+      ["8-8-LE26", "ORG1", "44121500", "33.333.333-3", "1,07e+08", "No Seleccionada", "", "1000"],
+      ["8-8-LE26", "ORG1", "44121500", "33.333.333-3", "200", "No Seleccionada", "", "1000"],
+    ]),
+  );
+  assert.equal(r.ofertas.length, 1);
+  assert.equal(r.ofertas[0].aproximados, 1);
+  assert.equal(r.ofertas[0].lineas, 2);
 });

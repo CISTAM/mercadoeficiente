@@ -4,6 +4,22 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.19.0] - 2026-12-27
+
+### Added
+
+- **Las ofertas de cada licitación: quién participó, a cuánto y si ganó** (`db/migraciones/007_ofertas.sql`, `lib/agregadosLicitaciones.ts`). Hasta ahora solo se guardaba el total mensual por proveedor, que responde "cuántas gané" pero no "contra quién perdí ni a qué precio", que es lo que un proveedor realmente pregunta. El dato ya pasaba por el agregador y se descartaba al cerrar el mes. La tabla `ofertas` lleva **una fila por (licitación, proveedor)** y no por línea de producto, porque ofertar a una licitación es una sola decisión comercial: las líneas se suman en `monto` y se cuentan en `lineas`. Se guarda además el UNSPSC de su línea más cara, lo adjudicado, y cuántos de sus montos venían en notación científica. `proveedores` guarda el nombre aparte: son 34.319 nombres contra 315.000 ofertas, así que repetirlo costaría ~12 MB para nada, y sin él "perdiste contra 76.830.090-9" no le dice nada a nadie.
+- **`lib/proveedor.ts`: la historia de un proveedor desde su RUT**, que es el equivalente a `competitors`, `versus`, `insight` e `history` de oferente.cl, pero sin cuenta. Cuatro consultas: resumen (ofertadas, ganadas, tasa, adjudicado), historial con quién ganó cada licitación y a cuánto, competidores ordenados por cuántas veces le ganaron, y organismos donde compite. **La comparación de precios solo se hace entre ofertas con el mismo número de líneas**: `monto` es la suma de los precios unitarios, así que quien ofertó a 3 de 5 líneas suma menos sin ser más barato, y compararlos diría "ofertaste más barato" de alguien que simplemente ofertó a menos cosas. El resumen informa cuántas perdidas son comparables, en vez de callar la diferencia.
+- **`canonizarRut`** (`lib/perfil.ts`): la forma en que se guarda un RUT en la base, sin puntos y con la K en mayúscula. No valida el dígito verificador, a diferencia de `normalizarRut`: un RUT mal digitado en el CSV es la oferta de un proveedor real y descartarla perdería el dato.
+
+### Fixed
+
+- **El historial del proveedor en "Mi lista" nunca devolvió nada, desde que se escribió** (`lib/agregadosLicitaciones.ts`, `app/api/lista/route.ts` por la vía del dato). `/api/lista` normaliza el RUT de la cabecera a `78307503-2` y la base lo guardaba como `78.307.503-2`, tal como lo escribe la fuente, así que la consulta buscaba un RUT que no existía. Medido sobre los datos reales: de los 89.157 RUT guardados, **89.020 traían puntos y 137 no**, y **3.585 terminaban en `k` minúscula**. El error estaba tapado por el de 5.18.0: aunque el RUT hubiera calzado, las victorias estaban todas en cero, así que el resultado vacío no llamaba la atención. Ahora el RUT se canoniza **al ingerir**, de modo que la base guarda una sola forma, y `winRateDeProveedor` canoniza también lo que recibe.
+
+### Changed
+
+- **Hay que reprocesar los meses cargados para que `ofertas` se llene**, con la casilla "forzar" de la carga histórica. La migración crea las tablas vacías: el dato está en los CSV, no en la base. Mientras no se reprocese, las consultas de `lib/proveedor.ts` devuelven ceros, que es su comportamiento declarado para un RUT sin ofertas y no un error.
+
 ## [5.18.1] - 2026-12-27
 
 ### Changed
@@ -352,6 +368,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.19.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.18.1...v5.19.0
 [5.18.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.18.0...v5.18.1
 [5.18.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.17.2...v5.18.0
 [5.17.2]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.17.1...v5.17.2

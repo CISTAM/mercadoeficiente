@@ -66,6 +66,29 @@ export function perfilVacio(): PerfilLocal {
 // ─── RUT ───────────────────────────────────────────────────────────────────
 
 /**
+ * La forma en que se guarda un RUT en la base: sin puntos y con la K en
+ * mayúscula. NO valida el dígito verificador, y esa es la diferencia con
+ * `normalizarRut`: lo que viene del CSV se guarda aunque esté mal digitado,
+ * porque descartarlo perdería la oferta de un proveedor real.
+ *
+ * Existe porque la fuente es inconsistente y eso rompió una consulta: de los
+ * 89.157 RUT que había en `win_rate_proveedores`, 89.020 traían puntos y 137
+ * no, y 3.585 terminaban en `k` minúscula. Como `normalizarRut` devuelve
+ * `78307503-2` y la base guardaba `78.307.503-2`, el historial del perfil en
+ * `/api/lista` buscaba un RUT que no existía y volvía vacío **siempre**.
+ * Estuvo así desde que se escribió, tapado por el otro error: aunque hubiera
+ * calzado, las victorias estaban todas en cero.
+ *
+ * Un valor que no parece un RUT se devuelve limpio pero entero, para que el
+ * dato siga ahí y se note, en vez de desaparecer sin ruido.
+ */
+export function canonizarRut(valor: string): string {
+  const limpio = valor.replace(/[.\s]/g, "").toUpperCase();
+  const m = /^(\d{1,8})-?([\dK])$/.exec(limpio);
+  return m ? `${m[1]}-${m[2]}` : limpio;
+}
+
+/**
  * Normaliza un RUT a `12345678-9` y comprueba su dígito verificador. Devuelve
  * `null` si no es un RUT, para que un error de tecleo no mande basura a la
  * consulta del historial.
