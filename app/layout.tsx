@@ -49,6 +49,7 @@ export default function Layout({ children }: { children: ReactNode }) {
               </span>
             </Link>
             <nav aria-label="Principal">
+              <Link href="/mi-lista">Mi lista</Link>
               <Link href="/organismo">Organismos</Link>
               <Link href="/rubro">Rubros</Link>
               <Link href="/acerca-de">Acerca de</Link>

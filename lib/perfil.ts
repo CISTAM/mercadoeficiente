@@ -248,12 +248,17 @@ function deBase64Url(s: string): string {
 
 /**
  * Codifica el perfil para llevarlo en la URL: así se comparte o se guarda como
- * favorito sin cuenta. **Las marcas quedan fuera a propósito**: son notas
- * privadas sobre en qué se está ofertando y no tienen por qué viajar en un
- * enlace que se pega en un chat.
+ * favorito sin cuenta. Quedan fuera a propósito dos cosas:
+ *
+ * - **Las marcas**, porque son notas privadas sobre en qué se está ofertando y
+ *   no tienen por qué viajar en un enlace que se pega en un chat.
+ * - **El RUT**, por la misma regla que explica `aParametros`: no va en una URL.
+ *   El enlace dice qué vendes, no quién eres. Para llevarse el RUT a otro
+ *   equipo está la exportación a JSON, que es un archivo y no pasa por el
+ *   registro de peticiones de nadie.
  */
 export function aEnlace(p: PerfilLocal): string {
-  const { marcas: _sin, ...resto } = p;
+  const { marcas: _sinMarcas, rut: _sinRut, ...resto } = p;
   return aBase64Url(JSON.stringify(resto));
 }
 
@@ -268,9 +273,19 @@ export function desdeEnlace(s: string): { perfil: PerfilLocal; avisos: string[] 
 
 // ─── Parámetros de consulta ────────────────────────────────────────────────
 
+/** Cabecera por la que viaja el RUT. Ver `cabecerasDePerfil`. */
+export const CABECERA_RUT = "X-Rut-Proveedor";
+
 /**
- * El perfil como parámetros de `GET /api/lista`. Las marcas no van: el servidor
- * no las necesita y no tiene por qué verlas.
+ * El perfil como parámetros de `GET /api/lista`.
+ *
+ * **El RUT no va acá, y las marcas tampoco.** Las marcas porque el servidor no
+ * las necesita ni tiene por qué verlas. El RUT porque un parámetro de consulta
+ * termina escrito en el registro de peticiones de la plataforma —Vercel guarda
+ * la ruta completa con su cadena de consulta— y ese registro no se puede
+ * recortar desde nuestro código: cuando un middleware nuestro corre, la URL ya
+ * quedó anotada. El plan decía que el middleware lo recortara; no alcanza, así
+ * que el RUT viaja en una cabecera, que no entra en ese registro.
  */
 export function aParametros(p: PerfilLocal): URLSearchParams {
   const q = new URLSearchParams();
@@ -280,12 +295,23 @@ export function aParametros(p: PerfilLocal): URLSearchParams {
   for (const d of p.despacho) q.append("despacho", d);
   if (p.region) q.set("region", p.region);
   if (p.montoMin !== null) q.set("montoMin", String(p.montoMin));
-  if (p.rut) q.set("rut", p.rut);
   return q;
 }
 
-/** El camino de vuelta: los parámetros de la consulta a perfil. */
-export function desdeParametros(q: URLSearchParams): { perfil: PerfilLocal; avisos: string[] } {
+/**
+ * Las cabeceras con que se pide la lista: el RUT, cuando hay uno válido. Va
+ * aparte de los parámetros por la razón explicada en `aParametros`.
+ */
+export function cabecerasDePerfil(p: PerfilLocal): Record<string, string> {
+  return p.rut ? { [CABECERA_RUT]: p.rut } : {};
+}
+
+/**
+ * El camino de vuelta: los parámetros de la consulta a perfil. El `rut` nunca se
+ * lee de la URL (ver `aParametros`); llega aparte, desde la cabecera, y el
+ * endpoint lo pasa en `rut`.
+ */
+export function desdeParametros(q: URLSearchParams, rut?: string | null): { perfil: PerfilLocal; avisos: string[] } {
   return normalizarPerfil({
     palabras: q.getAll("palabra"),
     excluir: q.getAll("excluir"),
@@ -293,6 +319,6 @@ export function desdeParametros(q: URLSearchParams): { perfil: PerfilLocal; avis
     despacho: q.getAll("despacho"),
     region: q.get("region"),
     montoMin: q.get("montoMin"),
-    rut: q.get("rut"),
+    rut: rut ?? null,
   });
 }
