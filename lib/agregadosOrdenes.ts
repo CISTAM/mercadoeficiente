@@ -10,16 +10,28 @@ import { fechaMercadoPublico } from "./fechas.ts";
 
 /**
  * Nombres de columna posibles para cada dato, en orden de preferencia.
- * Verificados contra el contrato del PLAN (Fase 6): `EsCompraAgil`,
- * `codigoProductoONU`, `precioNeto`, `totalLineaNeto`. NO están verificados
- * contra un encabezado real el código de la orden, el organismo, el RUT del
- * proveedor ni las dos fechas (el PLAN las nombra, pero no su formato), por eso
- * aceptan alternativas. Si falta una obligatoria, `resolverColumnas` falla con
- * un mensaje claro en vez de agregar basura.
+ *
+ * Verificados contra el encabezado real del CSV de 2026-12 (79 columnas, leído
+ * en CI el 2026-12-27): `Codigo`, `CodigoOrganismoPublico`, `EsCompraAgil`,
+ * `codigoProductoONU`, `RutSucursal`, `precioNeto`, `totalLineaNeto`,
+ * `FechaEnvio` y `FechaAceptacion` existen tal cual. Lo que sigue sin verificar
+ * es el **formato** de las dos fechas, por eso `fechaCsv` acepta varios. Se
+ * mantienen las alternativas por si ChileCompra renombra una columna: si falta
+ * una obligatoria, `resolverColumnas` falla nombrando el encabezado recibido,
+ * en vez de agregar basura.
  */
 export const COLUMNAS = {
   orden: ["Codigo", "CodigoOC", "codigoOC"],
-  organismo: ["CodigoOrganismo", "codigoOrganismo", "CodigoUnidad", "RutUnidad"],
+  // `CodigoOrganismoPublico` es el nombre real en el CSV (encabezado de
+  // 2026-12 leído en CI): es el organismo comprador, el mismo nivel que
+  // `licitaciones.organismo_codigo`, y no la unidad de compra que va dentro.
+  organismo: [
+    "CodigoOrganismoPublico",
+    "CodigoOrganismo",
+    "codigoOrganismo",
+    "CodigoUnidadCompra",
+    "RutUnidadCompra",
+  ],
   producto: ["codigoProductoONU", "CodigoProductoONU"],
   proveedor: ["RutSucursal", "RutProveedor", "rutProveedor"],
   precio: ["precioNeto", "PrecioNeto"],
@@ -40,7 +52,14 @@ export function resolverColumnas(indice: Record<string, number>): Resueltas {
     r[k] = COLUMNAS[k].find((c) => c in indice) ?? null;
   }
   const faltan = OBLIGATORIAS.filter((k) => r[k] === null).map((k) => `${k} (${COLUMNAS[k].join(" | ")})`);
-  if (faltan.length) throw new Error(`Faltan columnas en el CSV de órdenes de compra: ${faltan.join(", ")}`);
+  if (faltan.length) {
+    // El encabezado real va en el mensaje: sin él, cada nombre nuevo de columna
+    // obliga a una corrida de CI a ciegas para averiguar cómo se llama ahora.
+    const hay = Object.keys(indice).join(", ");
+    throw new Error(
+      `Faltan columnas en el CSV de órdenes de compra: ${faltan.join(", ")}. El CSV trae: ${hay}`,
+    );
+  }
   return r;
 }
 

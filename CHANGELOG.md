@@ -4,6 +4,17 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.12.3] - 2026-12-27
+
+### Fixed
+
+- Las órdenes de compra no entraban nunca: `agregados_ordenes` y `dias_ordenes` llevaban nueve meses de carga histórica en cero. `resolverColumnas` fallaba por una sola columna, la del organismo, y como el flujo captura el error por mes y sigue, la corrida terminaba "bien" sin cargar nada. En el encabezado real del CSV (79 columnas, leído en CI) esa columna se llama `CodigoOrganismoPublico`, que además es el nivel correcto: el organismo comprador, no la unidad de compra que va dentro. Con eso, Compra Ágil y los precios pagados de la Fase 6 quedan desbloqueados.
+- El error de columnas de ambos CSV (licitaciones y órdenes) nombra ahora el encabezado recibido. Sin eso, cada columna que ChileCompra renombre obliga a una corrida de CI a ciegas para averiguar cómo se llama ahora, que es exactamente lo que costó encontrar esta.
+
+### Changed
+
+- `lib/agregadosOrdenes.ts`: queda escrito qué columnas están verificadas contra un encabezado real y cuál no (el formato de las dos fechas).
+
 ## [5.12.2] - 2026-12-27
 
 ### Fixed
@@ -204,6 +215,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.12.3]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.12.2...v5.12.3
 [5.12.2]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.12.1...v5.12.2
 [5.12.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.12.0...v5.12.1
 [5.12.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.11.0...v5.12.0
