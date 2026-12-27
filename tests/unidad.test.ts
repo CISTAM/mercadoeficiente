@@ -414,6 +414,47 @@ test("canonizarRut: NO valida el dígito verificador, a diferencia de normalizar
   assert.equal(canonizarRut(""), "");
 });
 
+test("agregarMes: la oferta guarda el presupuesto de la licitación completa", async () => {
+  // Es el mismo `MontoEstimado` para todos los oferentes, porque es de la
+  // licitación y no de la línea. Sirve para "¿este organismo adjudica lo que
+  // presupuesta?", que en `agregados_licitaciones` no se puede responder:
+  // allá la fila es por producto y la comparación mezcla el presupuesto entero
+  // con lo adjudicado de un solo producto.
+  const r = await agregarMes(
+    await tablaDe([
+      ["1-1-LE26", "ORG1", "44121500", "76.830.090-9", "100", "No Seleccionada", "", "5000"],
+      ["1-1-LE26", "ORG1", "44121500", "77.711.273-2", "90", "Seleccionada", "4500", "5000"],
+    ]),
+  );
+  assert.equal(r.ofertas.length, 2);
+  for (const o of r.ofertas) assert.equal(o.presupuesto, 5000);
+  // Sumar lo adjudicado de todos los oferentes sí es comparable con ese
+  // presupuesto: 4500 de 5000 es el 90 % y ambos hablan de la misma licitación.
+  const adjudicado = r.ofertas.reduce((s, o) => s + o.adjudicado, 0);
+  assert.equal(adjudicado / r.ofertas[0].presupuesto!, 0.9);
+});
+
+test("agregarMes: sin presupuesto declarado la oferta queda en null, no en cero", async () => {
+  // Cero diría "presupuesto de $0" y arruinaría cualquier promedio; null dice
+  // "el organismo no lo declaró", que es lo que pasa de verdad.
+  const r = await agregarMes(
+    await tablaDe([["1-1-LE26", "ORG1", "44121500", "76.830.090-9", "100", "No Seleccionada", "", ""]]),
+  );
+  assert.equal(r.ofertas[0].presupuesto, null);
+});
+
+test("agregarMes: una oferta sin organismo ni producto conserva su presupuesto", async () => {
+  // Esa fila no entra a los agregados por producto, pero sí es una oferta. El
+  // presupuesto se lee antes de descartarla, o se perdería justo en las filas
+  // que la fuente trae incompletas.
+  const r = await agregarMes(
+    await tablaDe([["1-1-LE26", "", "", "76.830.090-9", "100", "No Seleccionada", "", "5000"]]),
+  );
+  assert.equal(r.ofertas.length, 1);
+  assert.equal(r.ofertas[0].presupuesto, 5000);
+  assert.equal(r.productos.length, 0);
+});
+
 const ENCABEZADO_CON_NOMBRE = [...ENCABEZADO, "NombreProveedor"];
 
 async function tablaConNombre(filas: string[][]) {

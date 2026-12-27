@@ -1215,5 +1215,33 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
       assert.equal(f.anio, 2025);
       assert.equal(f.mes, 8);
     });
+
+    test("el presupuesto es de la licitación, igual para todos sus oferentes", async () => {
+      const filas = await sql`
+        select rut, presupuesto from ofertas where codigo_licitacion = 'A-1-LE26' order by rut`;
+      assert.equal(filas.length, 3);
+      for (const f of filas) assert.equal(Number(f.presupuesto), 9000000);
+    });
+
+    test("se puede medir cuánto del presupuesto adjudica el organismo", async () => {
+      // Esta es la pregunta que `agregados_licitaciones` NO puede responder:
+      // allá la fila es por producto y la razón da una mediana de 0,078 porque
+      // compara el presupuesto de la licitación entera contra lo adjudicado de
+      // un solo producto. Acá ambos lados hablan de la misma licitación.
+      const filas = await sql`
+        select codigo_licitacion,
+               sum(adjudicado) as adjudicado,
+               max(presupuesto) as presupuesto
+        from ofertas
+        where codigo_licitacion in ('A-1-LE26', 'D-4-LE26')
+        group by codigo_licitacion
+        order by codigo_licitacion`;
+      const a = filas.find((f) => f.codigo_licitacion === "A-1-LE26")!;
+      assert.equal(Number(a.adjudicado), 5998000);
+      assert.equal(Number(a.presupuesto), 9000000);
+      // D-4 se adjudicó por muy debajo del presupuesto; A-1 por dos tercios.
+      const d = filas.find((f) => f.codigo_licitacion === "D-4-LE26")!;
+      assert.equal(Number(d.adjudicado) / Number(d.presupuesto), 1000000 / 9000000);
+    });
   });
 });

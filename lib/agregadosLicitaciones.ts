@@ -116,6 +116,8 @@ export type Oferta = {
   aproximados: number;
   /** UNSPSC de su línea más cara: la que mejor describe qué vendía. */
   producto: string | null;
+  /** Presupuesto de la licitación completa, o `null` si el organismo no lo declaró. */
+  presupuesto: number | null;
 };
 
 export type ResultadoMes = {
@@ -139,6 +141,7 @@ type Participacion = {
   producto: string | null;
   /** Precio de su línea más cara, para quedarse con el producto de esa línea. */
   mayor: number;
+  presupuesto: number | null;
 };
 
 type Grupo = {
@@ -215,7 +218,7 @@ export async function agregarMes(tabla: Tabla): Promise<ResultadoMes> {
     const clave = `${lic}\u0000${rut}`;
     let p = participaciones.get(clave);
     if (!p) {
-      p = { gano: false, organismo: null, monto: 0, lineas: 0, adjudicado: 0, aproximados: 0, producto: null, mayor: 0 };
+      p = { gano: false, organismo: null, monto: 0, lineas: 0, adjudicado: 0, aproximados: 0, producto: null, mayor: 0, presupuesto: null };
       participaciones.set(clave, p);
     }
     p.gano ||= gano;
@@ -230,6 +233,13 @@ export async function agregarMes(tabla: Tabla): Promise<ResultadoMes> {
       p.producto = prod;
     }
     if (gano && col.adjudicado) p.adjudicado += numeroCampo(fila, ix, col.adjudicado) ?? 0;
+    // Se lee acá y no junto al del grupo porque aquel está después del
+    // `continue` de abajo: una licitación sin organismo o sin producto no entra
+    // a los agregados, pero su oferta sí, y perdería el presupuesto.
+    if (p.presupuesto === null && col.presupuesto) {
+      const pres = numeroCampo(fila, ix, col.presupuesto);
+      if (pres !== null && pres > 0) p.presupuesto = pres;
+    }
     if (col.nombre) {
       const n = campo(fila, ix, col.nombre);
       if (n) nombres.set(rut, n);
@@ -292,6 +302,7 @@ export async function agregarMes(tabla: Tabla): Promise<ResultadoMes> {
       adjudicado: p.adjudicado,
       aproximados: p.aproximados,
       producto: p.producto,
+      presupuesto: p.presupuesto,
     });
   }
 
@@ -361,6 +372,7 @@ export async function guardarMes(sql: Sql, anio: number, mes: number, r: Resulta
         adjudicado: o.adjudicado,
         aproximados: o.aproximados,
         producto: o.producto,
+        presupuesto: o.presupuesto,
       }));
       // Upsert y no un insert a secas: una misma licitación aparece en el CSV
       // de VARIOS meses —se publica en uno y se adjudica en otro—, así que el
@@ -382,7 +394,8 @@ export async function guardarMes(sql: Sql, anio: number, mes: number, r: Resulta
           gano = excluded.gano,
           adjudicado = excluded.adjudicado,
           aproximados = excluded.aproximados,
-          producto = excluded.producto
+          producto = excluded.producto,
+          presupuesto = excluded.presupuesto
         where (excluded.anio, excluded.mes) >= (ofertas.anio, ofertas.mes)
       `;
     }
