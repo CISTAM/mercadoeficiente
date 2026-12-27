@@ -4,6 +4,12 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.20.0] - 2026-12-27
+
+### Added
+
+- **El presupuesto de cada licitación, en la tabla `ofertas`** (`db/migraciones/008_presupuesto_en_ofertas.sql`, `lib/agregadosLicitaciones.ts`). Va en una migración nueva y no editando la 007, que ya está en `main`: `schema_migraciones` registra por nombre de archivo, así que un entorno que ya la hubiera aplicado nunca vería el cambio. Es el `MontoEstimado` de la licitación completa, repetido en cada oferta porque la fila es por oferente. Responde "¿este organismo adjudica lo que presupuesta?", que **`agregados_licitaciones` no puede responder**: allá la fila es por producto, así que la razón compara el presupuesto entero contra lo adjudicado de un solo producto. Medido en producción sobre 80.453 grupos, esa razón da una **mediana de 0,078**, que parece "pagan el 8 % de lo que presupuestan" y en realidad es un artefacto de dividir peras por manzanas. En `ofertas` la comparación cierra: sumando el adjudicado de todos los oferentes de una licitación se obtiene lo que se adjudicó de ese mismo presupuesto. Es nulo cuando el organismo no lo declaró, nunca cero, para no arruinar los promedios.
+
 ## [5.19.0] - 2026-12-27
 
 ### Added
@@ -369,6 +375,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.20.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.19.0...v5.20.0
 [5.19.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.18.1...v5.19.0
 [5.18.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.18.0...v5.18.1
 [5.18.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.17.2...v5.18.0

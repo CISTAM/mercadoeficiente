@@ -1,0 +1,18 @@
+-- El presupuesto de la licitación, en la tabla de ofertas (Fase 7, paso 7).
+--
+-- Va en una migración nueva y no editando la 007 porque esa ya está en `main`:
+-- `schema_migraciones` registra por nombre de archivo, así que un entorno que
+-- ya la hubiera aplicado nunca vería el cambio.
+--
+-- Es el `MontoEstimado` de la licitación COMPLETA, repetido en cada oferta
+-- porque la fila es por oferente. En `agregados_licitaciones` este mismo
+-- número no sirve para medir si el organismo gasta lo que presupuesta: allá la
+-- fila es por producto y la comparación enfrenta el presupuesto entero contra
+-- lo adjudicado de un solo producto, lo que da una mediana de 0,078 medida
+-- sobre los 80.453 grupos con presupuesto y adjudicado en producción. Acá la
+-- comparación sí cierra: sumando `adjudicado` de todos los oferentes de una
+-- licitación se obtiene lo que se adjudicó de ese mismo presupuesto.
+--
+-- Nulo cuando el organismo no lo declaró, nunca cero: un cero diría
+-- "presupuesto de $0" y arruinaría cualquier promedio.
+alter table ofertas add column presupuesto numeric check (presupuesto is null or presupuesto >= 0);
