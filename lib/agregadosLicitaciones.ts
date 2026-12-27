@@ -142,6 +142,8 @@ export async function agregarMes(tabla: Tabla): Promise<ResultadoMes> {
   const licitaciones = new Set<string>();
   /** Valores de "Oferta seleccionada" que no se entendieron, para el aviso. */
   const desconocidos = new Map<string, number>();
+  /** Filas de oferta cuyo valor de "Oferta seleccionada" sí se entendió. */
+  let entendidas = 0;
   let filas = 0;
 
   for await (const fila of tabla.filas) {
@@ -160,8 +162,12 @@ export async function agregarMes(tabla: Tabla): Promise<ResultadoMes> {
     const seleccion = interpretarSeleccionada(crudoSeleccion);
     // Un valor que no se entiende se cuenta: es la señal de que el formato
     // cambió. Tratarlo como "no ganó" sin avisar fue justo el error anterior.
-    if (seleccion === null && desconocidos.size <= 10) {
-      desconocidos.set(crudoSeleccion ?? "(vacío)", (desconocidos.get(crudoSeleccion ?? "(vacío)") ?? 0) + 1);
+    if (seleccion === null) {
+      if (desconocidos.size <= 10) {
+        desconocidos.set(crudoSeleccion ?? "(vacío)", (desconocidos.get(crudoSeleccion ?? "(vacío)") ?? 0) + 1);
+      }
+    } else {
+      entendidas++;
     }
     const gano = seleccion === true;
     const clave = `${lic}\u0000${rut}`;
@@ -207,27 +213,24 @@ export async function agregarMes(tabla: Tabla): Promise<ResultadoMes> {
   }
 
   const porRut = new Map<string, WinRate>();
-  let ganadasTotales = 0;
   for (const [clave, gano] of participaciones) {
     const rut = clave.split("\u0000")[1];
     const w = porRut.get(rut) ?? { rut, ofertadas: 0, ganadas: 0 };
     w.ofertadas++;
-    if (gano) {
-      w.ganadas++;
-      ganadasTotales++;
-    }
+    if (gano) w.ganadas++;
     porRut.set(rut, w);
   }
 
-  // Un mes con ofertas y ningún ganador no es un dato: es el lector roto. Así
-  // estuvo nueve meses, guardando ceros que nadie notó porque nada fallaba.
-  // Mejor caerse acá que escribir otro mes de ceros en la base.
-  if (participaciones.size > 0 && ganadasTotales === 0) {
+  // Lo que delata al lector roto no es que nadie gane —un mes puede traer puras
+  // ofertas perdedoras, y una licitación desierta es un dato legítimo— sino que
+  // NINGÚN valor de la columna se entienda. Así estuvo nueve meses: `siNo`
+  // devolvía `null` en todas las filas y la base guardaba ceros sin que nada
+  // fallara. Mejor caerse acá que escribir otro mes de ceros.
+  if (entendidas === 0 && desconocidos.size > 0) {
     const vistos = [...desconocidos.entries()].map(([v, n]) => `${JSON.stringify(v)} (${n})`).join(", ");
     throw new Error(
-      `Ninguna de las ${participaciones.size} ofertas del mes quedó marcada como ganadora. ` +
-        `La columna "${col.seleccionada}" trajo valores que no se entienden: ${vistos || "ninguno registrado"}. ` +
-        "Revisa el formato con scripts/diagnosticoColumnas.ts antes de volver a cargar.",
+      `No se entendió ningún valor de la columna "${col.seleccionada}", así que no se sabe quién ganó. ` +
+        `Trajo: ${vistos}. Revisa el formato con scripts/diagnosticoColumnas.ts antes de volver a cargar.`,
     );
   }
 

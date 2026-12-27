@@ -231,10 +231,10 @@ test("la oferta ganadora se reconoce por el texto entero, no por contenerlo", ()
   assert.equal(interpretarSeleccionada(null), null);
 });
 
-test("un mes con ofertas y ningún ganador se cae, en vez de guardar ceros", async () => {
-  // Es exactamente lo que pasó durante nueve meses: la columna traía un valor
+test("si no se entiende ningún valor de la columna, la carga se cae", async () => {
+  // Es exactamente lo que pasó durante nueve meses: la columna traía valores
   // que el lector no entendía, nadie ganaba, y la base guardaba ceros sin que
-  // nada fallara. El mensaje tiene que nombrar el valor que no se entendió.
+  // nada fallara. El mensaje tiene que nombrar lo que no se entendió.
   await assert.rejects(
     agregarMes(
       await tablaDe([
@@ -243,7 +243,7 @@ test("un mes con ofertas y ningún ganador se cae, en vez de guardar ceros", asy
       ]),
     ),
     (e: Error) => {
-      assert.match(e.message, /ninguna de las 2 ofertas/i);
+      assert.match(e.message, /no se entendió ningún valor/i);
       assert.match(e.message, /"Vaya a saber" \(2\)/);
       assert.match(e.message, /diagnosticoColumnas/);
       return true;
@@ -251,9 +251,40 @@ test("un mes con ofertas y ningún ganador se cae, en vez de guardar ceros", asy
   );
 });
 
+test("un mes donde de verdad nadie ganó NO se cae: eso es un dato, no una falla", async () => {
+  // La distinción que importa: el guardarraíl mira si la columna se entiende,
+  // no si alguien ganó. Puras ofertas perdedoras es algo que pasa —licitaciones
+  // aún sin adjudicar, desiertas, revocadas— y caerse ahí sería silenciar un
+  // mes legítimo. Una versión anterior de este guardarraíl hacía justo eso y
+  // rompió dos pruebas que ya existían.
+  const r = await agregarMes(
+    await tablaDe([
+      ["1-1-LE26", "ORG1", "44121500", "1-9", "100", "No Seleccionada", "", "1000"],
+      ["1-1-LE26", "ORG1", "44121500", "2-7", "200", "No Seleccionada", "", "1000"],
+    ]),
+  );
+  assert.equal(r.proveedores.length, 2);
+  assert.equal(
+    r.proveedores.reduce((s, p) => s + p.ganadas, 0),
+    0,
+  );
+});
+
+test("basta con que una fila se entienda para no dar la alarma", async () => {
+  // Un valor raro suelto no es el formato cambiado: mientras el resto se lea,
+  // se sigue adelante y ese valor solo no cuenta como ganador.
+  const r = await agregarMes(
+    await tablaDe([
+      ["1-1-LE26", "ORG1", "44121500", "1-9", "100", "Seleccionada", "100", "1000"],
+      ["1-1-LE26", "ORG1", "44121500", "2-7", "200", "¿?", "", "1000"],
+    ]),
+  );
+  assert.equal(r.proveedores.find((p) => p.rut === "1-9")?.ganadas, 1);
+  assert.equal(r.proveedores.find((p) => p.rut === "2-7")?.ganadas, 0);
+});
+
 test("sin ofertas no hay nada que exigir: un mes vacío de postulantes no se cae", async () => {
-  // El guardarraíl de arriba no puede confundir "nadie postuló" con "el lector
-  // está roto": una licitación desierta es un dato legítimo.
+  // "Nadie postuló" tampoco es "el lector está roto".
   const r = await agregarMes(await tablaDe([["1-1-LE26", "ORG1", "44121500", "", "", "No Seleccionada", "", "1000"]]));
   assert.equal(r.licitaciones, 1);
   assert.equal(r.proveedores.length, 0);
