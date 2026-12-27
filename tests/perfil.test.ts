@@ -1,17 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  aArchivo,
   aEnlace,
   aParametros,
   CABECERA_RUT,
   cabecerasDePerfil,
+  desdeArchivo,
   desdeEnlace,
   desdeParametros,
+  FORMATO_ARCHIVO,
   MAXIMO_PALABRAS,
   normalizarPerfil,
+  nombreDeArchivo,
   normalizarRut,
   perfilVacio,
   perfilVacioDeVerdad,
+  resumenDePerfil,
+  TOPE_ARCHIVO,
+  VERSION_ARCHIVO,
   type PerfilLocal,
 } from "../lib/perfil.ts";
 
@@ -157,4 +164,106 @@ test("perfilVacioDeVerdad distingue el perfil sin llenar del que ya dice algo", 
     perfilVacioDeVerdad({ ...perfilVacio(), marcas: { "1-1-LE26": { estado: "siguiendo", fecha: "2026-12-27" } } }),
     true,
   );
+});
+
+test("el archivo exportado va y vuelve igual, con el RUT y las marcas dentro", () => {
+  const texto = aArchivo(completo, new Date("2026-12-27T15:30:00.000Z"));
+  // Lo que el enlace deja fuera, el archivo lo lleva: es la copia completa.
+  assert.match(texto, /76086428-5/);
+  assert.match(texto, /4547-54-LR24/);
+  const { perfil, error } = desdeArchivo(texto);
+  assert.equal(error, null);
+  assert.deepEqual(perfil, completo);
+  // El sobre queda a la vista para quien abra el archivo en un editor.
+  const sobre = JSON.parse(texto) as Record<string, unknown>;
+  assert.equal(sobre.formato, FORMATO_ARCHIVO);
+  assert.equal(sobre.version, VERSION_ARCHIVO);
+  assert.equal(sobre.exportado, "2026-12-27T15:30:00.000Z");
+  assert.equal(nombreDeArchivo(new Date("2026-12-27T15:30:00.000Z")), "mercadoeficiente-perfil-2026-12-27.json");
+});
+
+test("un archivo que no es nuestro se rechaza con su razón y sin perfil que importar", () => {
+  // La invariante que protege al perfil guardado: si no hay perfil, la pantalla
+  // no tiene nada que ofrecer y por lo tanto no puede pisar nada.
+  for (const [entrada, razon] of [
+    ["", "texto vacío"],
+    ["no soy json", "no parsea"],
+    ["[]", "un arreglo no es un sobre"],
+    ["null", "null no es un objeto"],
+    ['{"palabras":["aseo"]}', "un perfil suelto, sin sobre"],
+    ['{"formato":"otra.cosa","version":1,"perfil":{"palabras":["aseo"]}}', "otro formato"],
+  ] as const) {
+    const r = desdeArchivo(entrada);
+    assert.equal(r.perfil, null, razon);
+    assert.ok(r.error && r.error.length > 10, `${razon}: debe explicar qué pasó`);
+  }
+});
+
+test("un archivo de una versión más nueva se rechaza en vez de adivinar", () => {
+  const futuro = JSON.stringify({ formato: FORMATO_ARCHIVO, version: VERSION_ARCHIVO + 1, perfil: completo });
+  const r = desdeArchivo(futuro);
+  assert.equal(r.perfil, null);
+  assert.match(r.error ?? "", new RegExp(String(VERSION_ARCHIVO + 1)));
+  // Una versión más vieja sí se lee: el formato solo creció.
+  const viejo = JSON.stringify({ formato: FORMATO_ARCHIVO, version: 0, perfil: completo });
+  assert.equal(desdeArchivo(viejo).error, null);
+});
+
+test("un archivo enorme se rechaza antes de parsearlo", () => {
+  const gordo = `{"formato":"${FORMATO_ARCHIVO}","version":1,"relleno":"${"x".repeat(TOPE_ARCHIVO)}"}`;
+  const r = desdeArchivo(gordo);
+  assert.equal(r.perfil, null);
+  assert.match(r.error ?? "", /pesa más/);
+});
+
+test("un archivo con perfil vacío no se importa: no hay nada que reemplazar", () => {
+  const vacio = aArchivo(perfilVacio());
+  const r = desdeArchivo(vacio);
+  assert.equal(r.perfil, null);
+  assert.match(r.error ?? "", /vac/);
+  // Pero un perfil que solo trae marcas sí vale: son el trabajo de semanas.
+  const soloMarcas = aArchivo({ ...perfilVacio(), marcas: completo.marcas });
+  const conMarcas = desdeArchivo(soloMarcas);
+  assert.equal(conMarcas.error, null);
+  assert.deepEqual(conMarcas.perfil?.marcas, completo.marcas);
+});
+
+test("el archivo ajeno se limpia como cualquier dato de afuera", () => {
+  const sucio = JSON.stringify({
+    formato: FORMATO_ARCHIVO,
+    version: 1,
+    perfil: {
+      palabras: ["  aseo  ", "ASEO", "jardines"], // repetida sin distinguir mayúsculas
+      rubros: ["7210", "70", "no"],
+      rut: "76086428-4", // dígito verificador equivocado
+      montoMin: "$1.500.000",
+      marcas: { "1-1-LE26": { estado: "inventado" }, "2-2-LE26": { estado: "ganada" } },
+    },
+  });
+  const { perfil, avisos, error } = desdeArchivo(sucio);
+  assert.equal(error, null);
+  assert.deepEqual(perfil?.palabras, ["aseo", "jardines"]);
+  assert.deepEqual(perfil?.rubros, ["72", "70"]);
+  assert.equal(perfil?.rut, null, "un RUT mal escrito no viaja a la consulta");
+  assert.equal(perfil?.montoMin, 1500000);
+  assert.deepEqual(Object.keys(perfil?.marcas ?? {}), ["2-2-LE26"]);
+  assert.ok(
+    avisos.some((a) => /RUT/.test(a)),
+    "el RUT descartado se avisa",
+  );
+  assert.ok(
+    avisos.some((a) => /marcas/.test(a)),
+    "la marca descartada se avisa",
+  );
+});
+
+test("resumenDePerfil dice qué hay, para poder comparar antes de reemplazar", () => {
+  const r = resumenDePerfil(completo);
+  assert.match(r, /2 palabras/);
+  assert.match(r, /1 palabra a excluir/);
+  assert.match(r, /2 rubros/);
+  assert.match(r, /RUT 76086428-5/);
+  assert.match(r, /1 compra marcada/);
+  // El perfil vacío no se queda en blanco: dice que no trae RUT y nada más.
+  assert.equal(resumenDePerfil(perfilVacio()), "sin RUT");
 });

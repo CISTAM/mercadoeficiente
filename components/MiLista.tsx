@@ -10,24 +10,29 @@
 // con un botón de guardar.** Un botón invita a llenar todo y perderlo al
 // recargar; salir del campo guarda lo que ya se escribió.
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import type { FiltrosLista, ItemLista, Opcion, RespuestaLista } from "@/lib/lista";
 import { CIERRES, FILTROS_POR_DEFECTO, ORDENES_LISTA, TOPE_POR_PAGINA } from "@/lib/lista";
 import { formatearFechaChile } from "@/lib/fechas";
 import { formatearMonto } from "@/lib/montos";
 import {
+  aArchivo,
   aEnlace,
   aParametros,
   borrarPerfil,
   cabecerasDePerfil,
+  desdeArchivo,
   desdeEnlace,
   ESTADOS_MARCA,
   guardarPerfil,
   leerPerfil,
+  nombreDeArchivo,
   MAXIMO_PALABRAS,
   normalizarPerfil,
   perfilVacio,
   perfilVacioDeVerdad,
+  resumenDePerfil,
+  TOPE_ARCHIVO,
   type EstadoMarca,
   type Marca,
   type PerfilLocal,
@@ -97,7 +102,13 @@ export function MiLista({ regiones, rubros }: { regiones: Opcion[]; rubros: Opci
   const [error, setError] = useState<string | null>(null);
   const [verDescartadas, setVerDescartadas] = useState(false);
   const [abierta, setAbierta] = useState<string | null>(null);
+  // Lo que trae el archivo, a la espera de que la persona confirme. Mientras
+  // esté acá no se tocó nada: el perfil guardado sigue siendo el suyo.
+  const [pendiente, setPendiente] = useState<{ perfil: PerfilLocal; avisos: string[] } | null>(null);
+  const [errorImportar, setErrorImportar] = useState<string | null>(null);
 
+  const archivoRef = useRef<HTMLInputElement | null>(null);
+  const confirmacionRef = useRef<HTMLDivElement | null>(null);
   const perfilRef = useRef<PerfilLocal | null>(null);
   perfilRef.current = perfil;
 
@@ -203,6 +214,85 @@ export function MiLista({ regiones, rubros }: { regiones: Opcion[]; rubros: Opci
     });
   }, []);
 
+  /**
+   * Baja el perfil como archivo. Se arma en el navegador y no pasa por ningún
+   * servidor: es la misma razón por la que existe el perfil local.
+   */
+  const exportar = useCallback(() => {
+    const actual = perfilRef.current;
+    if (!actual) return;
+    const texto = aArchivo({ ...actual, marcas });
+    const url = URL.createObjectURL(new Blob([texto], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = nombreDeArchivo();
+    // El enlace va al documento y la limpieza queda para la vuelta siguiente.
+    // Medido en Chrome: revocar en la misma vuelta del clic también funciona,
+    // así que esto no arregla nada acá; es la precaución para los navegadores
+    // que sí sueltan el Blob antes de leerlo, y para Firefox, que no sigue el
+    // clic de un enlace que no está en el documento. El Blob hay que soltarlo
+    // igual, porque si no queda retenido mientras viva la pestaña.
+    document.body.append(a);
+    a.click();
+    setTimeout(() => {
+      a.remove();
+      URL.revokeObjectURL(url);
+    }, 0);
+  }, [marcas]);
+
+  /**
+   * Lee el archivo elegido y lo deja esperando confirmación. No guarda nada:
+   * eso lo hace `aplicarImportado`, y solo si la persona dice que sí.
+   */
+  const elegirArchivo = useCallback(async (e: ChangeEvent<HTMLInputElement>) => {
+    const campo = e.currentTarget;
+    const archivo = campo.files?.[0];
+    // Se limpia el campo al tiro: si no, elegir el mismo archivo otra vez (tras
+    // cancelar) no dispara `change` y el botón parece roto.
+    campo.value = "";
+    if (!archivo) return;
+    setPendiente(null);
+    if (archivo.size > TOPE_ARCHIVO) {
+      // El tamaño se mira antes de leer: un archivo enorme no se carga a memoria
+      // solo para descubrir que no era nuestro.
+      setErrorImportar(`"${archivo.name}" pesa demasiado para ser un perfil nuestro.`);
+      return;
+    }
+    let texto: string;
+    try {
+      texto = await archivo.text();
+    } catch {
+      setErrorImportar("No se pudo leer el archivo.");
+      return;
+    }
+    const { perfil: leido, avisos, error: fallo } = desdeArchivo(texto);
+    if (!leido) {
+      setErrorImportar(fallo);
+      return;
+    }
+    setErrorImportar(null);
+    setPendiente({ perfil: leido, avisos });
+  }, []);
+
+  // El panel de confirmación aparece abajo del botón, así que el foco va a él:
+  // con lector de pantalla, si no, elegir el archivo parece no hacer nada y la
+  // pregunta que decide si se pisa el perfil se queda sin leer.
+  useEffect(() => {
+    if (pendiente) confirmacionRef.current?.focus();
+  }, [pendiente]);
+
+  /** Recién acá se pisa el perfil guardado, con la confirmación ya dada. */
+  const aplicarImportado = useCallback(() => {
+    if (!pendiente) return;
+    setPerfil(pendiente.perfil);
+    setMarcas(pendiente.perfil.marcas);
+    setBorrador(aBorrador(pendiente.perfil));
+    setAvisosPerfil(pendiente.avisos);
+    setFiltros((f) => ({ ...f, pagina: 1 }));
+    if (!guardarPerfil(pendiente.perfil)) setSinAlmacenamiento(true);
+    setPendiente(null);
+  }, [pendiente]);
+
   const enlace = useMemo(() => {
     if (!perfil || perfilVacioDeVerdad(perfil)) return null;
     return `${window.location.origin}/mi-lista?p=${aEnlace(perfil)}`;
@@ -224,6 +314,8 @@ export function MiLista({ regiones, rubros }: { regiones: Opcion[]; rubros: Opci
   }
 
   const vacio = perfilVacioDeVerdad(perfil);
+  // No hay nada que exportar si el perfil está en blanco y no hay marcas.
+  const sinNada = vacio && Object.keys(marcas).length === 0;
 
   return (
     <>
@@ -374,6 +466,78 @@ export function MiLista({ regiones, rubros }: { regiones: Opcion[]; rubros: Opci
           >
             Borrar mi perfil de este navegador
           </button>
+
+          <div className="respaldo">
+            <button type="button" className="boton boton-secundario" onClick={exportar} disabled={sinNada}>
+              Exportar mi perfil (.json)
+            </button>
+            <button
+              type="button"
+              className="boton boton-secundario"
+              onClick={() => archivoRef.current?.click()}
+              aria-describedby="ayuda-respaldo"
+            >
+              Importar desde un archivo…
+            </button>
+            {/*
+              El campo de archivo va escondido porque el navegador no deja
+              darle estilo al botón que trae, y acá hay dos botones que tienen
+              que verse iguales. El que se ve es un botón de verdad, enfocable
+              con el teclado, que abre este.
+            */}
+            <input
+              ref={archivoRef}
+              type="file"
+              accept="application/json,.json"
+              className="archivo-oculto"
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={elegirArchivo}
+            />
+            <span id="ayuda-respaldo" className="sub-dato">
+              El archivo sí lleva tu RUT y tus marcas, al revés que el enlace: es la copia para llevarte a otro equipo.
+              Nada se importa hasta que lo confirmes.
+            </span>
+          </div>
+
+          {errorImportar && (
+            <div className="aviso aviso-error" role="alert">
+              {errorImportar}
+            </div>
+          )}
+
+          {pendiente && (
+            <div
+              className="importacion"
+              role="group"
+              aria-labelledby="titulo-importar"
+              tabIndex={-1}
+              ref={confirmacionRef}
+            >
+              <h3 id="titulo-importar">¿Reemplazar tu perfil por el del archivo?</h3>
+              <p className="sub-dato">
+                Esto no se puede deshacer: lo que tengas guardado en este navegador se pierde. Si quieres conservarlo,
+                cancela, exporta el tuyo primero y vuelve a intentarlo.
+              </p>
+              <dl className="comparacion">
+                <dt>Tienes ahora</dt>
+                <dd>{resumenDePerfil({ ...perfil, marcas })}</dd>
+                <dt>El archivo trae</dt>
+                <dd>{resumenDePerfil(pendiente.perfil)}</dd>
+              </dl>
+              {pendiente.avisos.length > 0 && (
+                <p className="sub-dato">Al leerlo: {pendiente.avisos.join(" ")}</p>
+              )}
+              <div className="botones-importacion">
+                <button type="button" className="boton" onClick={aplicarImportado}>
+                  Sí, reemplazar
+                </button>
+                <button type="button" className="boton boton-secundario" onClick={() => setPendiente(null)}>
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
