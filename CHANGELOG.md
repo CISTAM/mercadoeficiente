@@ -4,6 +4,13 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.12.1] - 2026-12-27
+
+### Changed
+
+- `PLAN.md`: nueva Fase 7, "Mi lista de hoy", la réplica sin cuenta de `oferente.cl/oportunidades`. Su contrato quedó verificado desde `https://api.oferente.cl/openapi.json` (OpenAPI 3.1): endpoints, nombres exactos de los campos de la lista y de la ficha, los 18 filtros, los cinco órdenes y la paginación. Queda escrito el diseño del perfil local en `localStorage` (sin registro, con exportar e importar y enlace permanente), el calce auditable con sus partes y porqués, la definición explícita del orden "conviene", el mapa de qué dato sale de nuestra base y qué no, y seis pasos con su verificación.
+- `PLAN.md`, próximo paso: el orden pasa a ser Fase 6 → Fase 7, y se deja anotado que el bloqueo único sigue siendo `DATABASE_URL` de Supabase.
+
 ## [5.12.0] - 2026-12-22
 
 ### Added
@@ -186,6 +193,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.12.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.12.0...v5.12.1
 [5.12.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.11.0...v5.12.0
 [5.11.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.10.0...v5.11.0
 [5.6.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.5.0...v5.6.0
