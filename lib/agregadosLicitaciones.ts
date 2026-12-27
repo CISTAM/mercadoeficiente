@@ -5,7 +5,7 @@
 // Una fila del CSV es una línea de producto de una oferta de una licitación.
 // Reusa el lector de `datosAbiertos.ts` y el registro de `archivos.ts`.
 import { registrarArchivo } from "./archivos.ts";
-import { campo, esAproximado, numeroCampo, siNo, type Tabla } from "./datosAbiertos.ts";
+import { campo, esAproximado, numeroCampo, type Tabla } from "./datosAbiertos.ts";
 import type { Sql } from "./db.ts";
 
 /**
@@ -15,11 +15,9 @@ import type { Sql } from "./db.ts";
  * contra un encabezado real, por eso aceptan alternativas. Si ninguna existe,
  * `resolverColumnas` falla con un mensaje claro en vez de agregar basura.
  *
- * SIGUEN SIN VERIFICAR (2026-12-22): `CodigoOrganismo`, `Oferta seleccionada`,
- * `MontoLineaAdjudica` y `MontoEstimado`. El intento de leer solo el encabezado de
- * lic-da/2026-1.zip fue rechazado por la red del sandbox (host no permitido), asi
- * que no se toco ningun nombre. Verificar con el lector en streaming, leyendo solo
- * el encabezado, antes de la carga historica.
+ * VERIFICADAS el 2026-12-27 contra lic-da/2026-11.zip, con
+ * `scripts/diagnosticoColumnas.ts`: las ocho existen con el primer nombre de su
+ * lista. El CSV trae 110 columnas.
  */
 export const COLUMNAS = {
   licitacion: ["CodigoExterno", "Codigo", "CodigoLicitacion"],
@@ -50,6 +48,27 @@ export function resolverColumnas(indice: Record<string, number>): Resueltas {
     throw new Error(`Faltan columnas en el CSV de licitaciones: ${faltan.join(", ")}. El CSV trae: ${hay}`);
   }
   return r;
+}
+
+/**
+ * Si esta línea de oferta fue la elegida. `null` cuando el valor no se entiende.
+ *
+ * La columna NO trae "Si"/"No", que es lo que suponía el lector genérico: trae
+ * "Seleccionada" y "No Seleccionada" (verificado el 2026-12-27 sobre 20.000
+ * filas de 2026-11: 1.877 y 18.123). Por eso `siNo` devolvía `null` en todas y
+ * nadie ganaba nunca: `win_rate_proveedores` quedó con `ganadas` en cero en sus
+ * 89.157 filas y `agregados_licitaciones` con `adjudicado` en cero en 117.541.
+ *
+ * Ojo con la comparación: "No Seleccionada" **contiene** "Seleccionada", así que
+ * cualquier `includes` daría ganador a todo el mundo. Se compara el texto entero.
+ * Se aceptan además "Si"/"No" por si el formato vuelve a cambiar.
+ */
+export function interpretarSeleccionada(valor: string | null): boolean | null {
+  if (valor === null) return null;
+  const v = valor.trim().toLowerCase();
+  if (v === "seleccionada" || v === "si" || v === "sí" || v === "1" || v === "true") return true;
+  if (v === "no seleccionada" || v === "no" || v === "0" || v === "false") return false;
+  return null;
 }
 
 /** Cuantil con interpolación lineal (el método por defecto de Excel y numpy). `v` debe venir ordenado. */
@@ -121,6 +140,8 @@ export async function agregarMes(tabla: Tabla): Promise<ResultadoMes> {
   // (licitación, rut) -> ganó alguna línea
   const participaciones = new Map<string, boolean>();
   const licitaciones = new Set<string>();
+  /** Valores de "Oferta seleccionada" que no se entendieron, para el aviso. */
+  const desconocidos = new Map<string, number>();
   let filas = 0;
 
   for await (const fila of tabla.filas) {
@@ -135,7 +156,14 @@ export async function agregarMes(tabla: Tabla): Promise<ResultadoMes> {
     // Sin proveedor o sin precio no hay oferta: es una línea de la licitación sin postulantes.
     if (!rut || precio === null || precio <= 0) continue;
 
-    const gano = siNo(fila, ix, col.seleccionada!) === true;
+    const crudoSeleccion = campo(fila, ix, col.seleccionada!);
+    const seleccion = interpretarSeleccionada(crudoSeleccion);
+    // Un valor que no se entiende se cuenta: es la señal de que el formato
+    // cambió. Tratarlo como "no ganó" sin avisar fue justo el error anterior.
+    if (seleccion === null && desconocidos.size <= 10) {
+      desconocidos.set(crudoSeleccion ?? "(vacío)", (desconocidos.get(crudoSeleccion ?? "(vacío)") ?? 0) + 1);
+    }
+    const gano = seleccion === true;
     const clave = `${lic}\u0000${rut}`;
     participaciones.set(clave, (participaciones.get(clave) ?? false) || gano);
 
@@ -179,12 +207,28 @@ export async function agregarMes(tabla: Tabla): Promise<ResultadoMes> {
   }
 
   const porRut = new Map<string, WinRate>();
+  let ganadasTotales = 0;
   for (const [clave, gano] of participaciones) {
     const rut = clave.split("\u0000")[1];
     const w = porRut.get(rut) ?? { rut, ofertadas: 0, ganadas: 0 };
     w.ofertadas++;
-    if (gano) w.ganadas++;
+    if (gano) {
+      w.ganadas++;
+      ganadasTotales++;
+    }
     porRut.set(rut, w);
+  }
+
+  // Un mes con ofertas y ningún ganador no es un dato: es el lector roto. Así
+  // estuvo nueve meses, guardando ceros que nadie notó porque nada fallaba.
+  // Mejor caerse acá que escribir otro mes de ceros en la base.
+  if (participaciones.size > 0 && ganadasTotales === 0) {
+    const vistos = [...desconocidos.entries()].map(([v, n]) => `${JSON.stringify(v)} (${n})`).join(", ");
+    throw new Error(
+      `Ninguna de las ${participaciones.size} ofertas del mes quedó marcada como ganadora. ` +
+        `La columna "${col.seleccionada}" trajo valores que no se entienden: ${vistos || "ninguno registrado"}. ` +
+        "Revisa el formato con scripts/diagnosticoColumnas.ts antes de volver a cargar.",
+    );
   }
 
   return { filas, licitaciones: licitaciones.size, productos, proveedores: [...porRut.values()] };

@@ -12,6 +12,10 @@ on:
       desde:
         description: Mes más viejo a cargar (AAAA-M)
         default: "2022-1"
+      forzar:
+        description: Reprocesar los meses ya cargados (cuando cambia el código que agrega)
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -30,6 +34,7 @@ jobs:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       HISTORICO_DESDE: ${{ inputs.desde || '2022-1' }}
       HISTORICO_LIMITE_MIN: "300"
+      HISTORICO_FORZAR: ${{ inputs.forzar && '1' || '0' }}
     steps:
       - name: Revisar secretos
         id: secretos

@@ -4,6 +4,23 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.18.0] - 2026-12-27
+
+### Fixed
+
+- **Nadie ganaba nunca: el win rate de todos los proveedores estaba en cero** (`lib/agregadosLicitaciones.ts`). La columna que dice si una oferta fue la elegida no trae `"Si"`/`"No"`, que era lo que suponía el lector genérico: trae `"Seleccionada"` y `"No Seleccionada"`. Como no las entendía, las daba todas por perdidas. El daño: `win_rate_proveedores` con `ganadas` en cero en sus **89.157 filas**, de abril a diciembre de 2026, y `agregados_licitaciones` con `adjudicado` en cero en las **117.541**. Nada fallaba, porque un cero no se cae; y las pruebas pasaban, porque usaban un CSV inventado con los valores que suponíamos. Verificado contra el archivo real: en septiembre de 2026 hubo 9.018 ofertas ganadoras de 36.059 (25%) y `$480.382.315.964` adjudicados donde la base decía cero.
+- **La comparación es por el texto entero, no por contenerlo.** `"No Seleccionada"` **contiene** `"Seleccionada"`, así que un `includes` habría dado por ganador a todo el mundo: el error opuesto y peor, porque un 100% de victorias es más creíble que un 0%. Hay una prueba que lo fija.
+
+### Added
+
+- **Un mes con ofertas y ningún ganador ahora se cae en vez de guardar ceros** (`lib/agregadosLicitaciones.ts`). Es el guardarraíl que faltaba: el error anterior sobrevivió nueve meses justamente porque no fallaba nada. El mensaje nombra los valores que no se entendieron y manda al diagnóstico. Una licitación desierta no lo dispara: se distingue "nadie postuló" de "el lector está roto".
+- **`scripts/diagnosticoColumnas.ts` y el workflow "Diagnóstico de columnas"**: miran qué columnas y qué valores trae de verdad un CSV de Datos Abiertos, leyendo en streaming y sin guardar nada en disco. Es lo que pilló este error y lo que evita el siguiente: el código aceptaba varios nombres por columna y nunca supimos cuál existía. Las ocho columnas que usa el agregador quedaron **verificadas** contra `lic-da/2026-11.zip` (110 columnas en total); el comentario que las daba por no verificadas desde el 2026-12-22 ya no aplica.
+- **`HISTORICO_FORZAR` y la casilla "forzar" en la carga histórica** (`lib/cargaHistorica.ts`, `scripts/cargaHistorica.ts`, `.github/workflows/carga-historica.yml`). Sin esto los meses ya cargados no se pueden rehacer: cuando cambia el código que agrega, los datos guardados quedan mal pero el archivo no cambió, así que su ETag tampoco, y la carga se saltaría justo los meses que hay que corregir.
+
+### Changed
+
+- **Las pruebas de agregación usan los valores reales del CSV**, no los inventados (`tests/unidad.test.ts`). Esa era la causa de que el error pasara desapercibido. Se siguen aceptando `"Si"`/`"No"` por si el formato vuelve a cambiar, y hay prueba de eso también.
+
 ## [5.17.2] - 2026-12-27
 
 ### Changed
@@ -329,6 +346,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.18.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.17.2...v5.18.0
 [5.17.2]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.17.1...v5.17.2
 [5.17.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.17.0...v5.17.1
 [5.17.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.16.0...v5.17.0

@@ -1,6 +1,7 @@
 // Carga histórica de Datos Abiertos (la lanza .github/workflows/carga-historica.yml).
 // Uso: DATABASE_URL=... npm run carga-historica
-// Variables opcionales: HISTORICO_DESDE (2022-1), HISTORICO_LIMITE_MIN (300).
+// Variables opcionales: HISTORICO_DESDE (2022-1), HISTORICO_LIMITE_MIN (300),
+// HISTORICO_FORZAR (1 para reprocesar meses ya cargados: ver `forzar`).
 // No necesita el ticket de Mercado Público: los archivos son públicos.
 import { procesarMes } from "../lib/agregadosLicitaciones.ts";
 import { procesarMesOrdenes } from "../lib/agregadosOrdenes.ts";
@@ -28,6 +29,7 @@ if (esPrincipal(import.meta.url)) {
       hoy: { anio: ahora.getUTCFullYear(), mes: ahora.getUTCMonth() + 1 },
       desde: leerMes(process.env.HISTORICO_DESDE ?? "2022-1"),
       limiteMs: Number(process.env.HISTORICO_LIMITE_MIN ?? 300) * 60_000,
+      forzar: process.env.HISTORICO_FORZAR === "1",
       log: console.log,
     });
     console.log(
