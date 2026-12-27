@@ -4,6 +4,12 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.15.1] - 2026-12-27
+
+### Fixed
+
+- `package.json` vuelve a decir la versión que dice el changelog. Se había quedado en 5.12.0 mientras las entradas iban en 5.15.0, porque los últimos cambios no la tocaron. No rompía nada —la etiqueta la saca CI del `CHANGELOG.md`, no de acá— pero cualquiera que mire el paquete para saber en qué versión va se lleva una respuesta vieja.
+
 ## [5.15.0] - 2026-12-27
 
 ### Added
@@ -256,6 +262,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.15.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.15.0...v5.15.1
 [5.15.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.14.0...v5.15.0
 [5.14.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.13.0...v5.14.0
 [5.13.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.12.3...v5.13.0
