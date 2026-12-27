@@ -8,7 +8,7 @@
 // pantalla en vez de creerle.
 import { calcular, conviene as calcularConviene, type AporteParte, type CompraParaCalce } from "./calce.ts";
 import type { Sql } from "./db.ts";
-import { ZONA_CHILE } from "./fechas.ts";
+import { diaChile, ZONA_CHILE } from "./fechas.ts";
 import type { PerfilLocal } from "./perfil.ts";
 import { MINIMO_OBSERVACIONES } from "./producto.ts";
 
@@ -265,6 +265,17 @@ function contar(valores: { valor: string; etiqueta: string }[]): Opcion[] {
 const DIAS_CIERRE: Record<Cierre, number> = { hoy: 0, manana: 1, semana: 7 };
 
 /**
+ * Un día "aaaa-mm-dd" más `n` días. La cuenta se hace en UTC a propósito: sobre
+ * una fecha sin hora no hay cambio de horario que la corra, y el resultado se
+ * compara como texto con otro día de Chile.
+ */
+function diaMas(dia: string, n: number): string {
+  const d = new Date(`${dia}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
  * Arma la lista: trae las candidatas, les calcula el calce, las ordena como se
  * pidió y cuenta las facetas.
  *
@@ -285,8 +296,10 @@ export async function armarLista(
     filtros.estado !== "todas" ? sql`l.codigo_estado = 5 and (l.fecha_cierre is null or l.fecha_cierre > now())` : null,
     filtros.q ? sql`l.busqueda @@ websearch_to_tsquery('es_sin_tildes', ${filtros.q})` : null,
     // El día de cierre se cuenta completo en hora de Chile, igual que el buscador.
+    // Los días van con `::int` a la fuerza: sin el tipo, Postgres no sabe cuál
+    // de sus varios `date + ?` usar y responde "operator is not unique".
     filtros.cierre
-      ? sql`l.fecha_cierre is not null and l.fecha_cierre < (((now() at time zone ${ZONA_CHILE})::date + ${DIAS_CIERRE[filtros.cierre] + 1})::timestamp at time zone ${ZONA_CHILE})`
+      ? sql`l.fecha_cierre is not null and l.fecha_cierre < (((now() at time zone ${ZONA_CHILE})::date + ${DIAS_CIERRE[filtros.cierre] + 1}::int)::timestamp at time zone ${ZONA_CHILE})`
       : null,
     // El perfil acota las candidatas: calza alguna palabra o es de un rubro suyo.
     // Sin palabras ni rubros no acota nada, y la lista es "todo lo abierto".
@@ -412,10 +425,17 @@ export async function armarLista(
         .filter((i) => i.organismoCodigo && i.organismo)
         .map((i) => ({ valor: i.organismoCodigo!, etiqueta: i.organismo! })),
     ),
+    // La cuenta tiene que usar la MISMA regla que el filtro de arriba: el día
+    // de cierre completo en hora de Chile, no "dentro de 24 horas". Si no,
+    // la faceta diría "Cierra hoy (27)" y al elegirla saldrían cero.
     cierre: CIERRES.map((c) => {
-      const limite = Date.now() + (DIAS_CIERRE[c] + 1) * 86400000;
+      const tope = diaMas(diaChile(new Date()), DIAS_CIERRE[c]);
       const etiqueta = c === "hoy" ? "Cierra hoy" : c === "manana" ? "Cierra mañana" : "Cierra esta semana";
-      return { valor: c, etiqueta, cantidad: items.filter((i) => i.cierre && Date.parse(i.cierre) < limite).length };
+      return {
+        valor: c,
+        etiqueta,
+        cantidad: items.filter((i) => i.cierre && diaChile(new Date(i.cierre)) <= tope).length,
+      };
     }),
     calce: TRAMOS_CALCE.map((t) => ({
       valor: t.valor,

@@ -8,7 +8,7 @@ import { agregadosDeProducto, procesarMes, winRateDeProveedor } from "../lib/agr
 import { indiceColumnas } from "../lib/datosAbiertos.ts";
 import { mesesProcesados, obtenerArchivo, registrarArchivo, revisarMes } from "../lib/archivos.ts";
 import { buscar, obtenerLicitacion, opcionesFiltros } from "../lib/busqueda.ts";
-import { armarLista, FILTROS_POR_DEFECTO, opcionesDePerfil, type FiltrosLista } from "../lib/lista.ts";
+import { armarLista, CIERRES, FILTROS_POR_DEFECTO, opcionesDePerfil, type FiltrosLista } from "../lib/lista.ts";
 import { perfilVacio, type PerfilLocal } from "../lib/perfil.ts";
 import { cerrarDb, db, type Sql } from "../lib/db.ts";
 import { codigosDirectorio, listarOrganismos, listarRubros, obtenerOrganismo, obtenerRubro } from "../lib/directorio.ts";
@@ -431,6 +431,15 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
     assert.ok(todo.facetas.rubros.some((f) => f.valor === "76" && f.cantidad === 1));
     assert.equal(todo.facetas.cierre.find((f) => f.valor === "semana")?.cantidad, 2, "la cerrada y la de 7 días");
     assert.equal(todo.facetas.calce.find((f) => f.valor === "1")?.cantidad, 3);
+
+    // Lo que promete la faceta tiene que ser lo que entrega el filtro: la
+    // cuenta y la consulta deben usar la misma regla de día de cierre. Antes
+    // no la usaban, y la faceta decía 27 donde el filtro daba 0.
+    for (const cierre of CIERRES) {
+      const prometido = todo.facetas.cierre.find((f) => f.valor === cierre)?.cantidad;
+      const entregado = (await lista(perfil, { estado: "todas", cierre })).coinciden;
+      assert.equal(entregado, prometido, `la faceta "${cierre}" promete ${prometido} y el filtro da ${entregado}`);
+    }
   });
 
   test("mi lista: el monto esperado y la competencia salen de la historia, y no se publican con menos de 5 ofertas", async () => {
