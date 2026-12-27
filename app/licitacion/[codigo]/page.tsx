@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ComoSeGana } from "@/components/ComoSeGana";
 import { Cronometro } from "@/components/Cronometro";
 import { RecordatorioIcs } from "@/components/RecordatorioIcs";
 import { PATRON_ORGANISMO, PATRON_RUBRO } from "@/lib/busqueda";
+import { PATRON_PRODUCTO } from "@/lib/producto";
 import { fechaMercadoPublico, formatearFechaChile } from "@/lib/fechas";
 import { obtenerFicha } from "@/lib/ficha";
 import { urlMercadoPublico } from "@/lib/ics";
@@ -67,6 +69,11 @@ export default async function FichaLicitacion(props: Props) {
   const cierre = fechaMercadoPublico(f.FechaCierre);
   const estado = estadoTexto(d.CodigoEstado, d.Estado) ?? "Sin estado";
   const items = d.Items?.Listado ?? [];
+  // El análisis de competencia es por producto, así que una licitación con
+  // varios se mira por el primero con UNSPSC válido: es el que encabeza la
+  // compra y el que tiene más historial en los agregados.
+  const productoPrincipal =
+    items.map((i) => String(i.CodigoProducto ?? "").trim()).find((c) => PATRON_PRODUCTO.test(c)) ?? null;
   const adjudicados = items.filter((i) => i.Adjudicacion?.NombreProveedor);
   // Con la ficha parcial no se puede afirmar lo que no está guardado: un dato
   // vacío significa "no lo tenemos", no "el organismo no lo informó".
@@ -100,6 +107,13 @@ export default async function FichaLicitacion(props: Props) {
           el financiamiento y la duración del contrato. Están en el sitio oficial, con el enlace de más abajo.
         </p>
       )}
+
+      <ComoSeGana
+        producto={productoPrincipal}
+        organismo={c.CodigoOrganismo && PATRON_ORGANISMO.test(c.CodigoOrganismo) ? c.CodigoOrganismo : null}
+        presupuesto={total || null}
+        moneda={moneda}
+      />
 
       <div className="ficha-grid">
         <div>
