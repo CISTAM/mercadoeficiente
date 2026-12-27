@@ -154,21 +154,65 @@ export async function opcionesFiltros(
   return { regiones, rubros, organismos };
 }
 
+// Todas las columnas que sirven para mostrar una ficha. Las del listado se
+// traen siempre, no solo `detalle`: cuando la API no responde son lo único
+// que hay para armar la pantalla (ver `lib/ficha.ts`).
 export type LicitacionGuardada = {
   codigo: string;
   nombre: string;
   estado: string | null;
   codigo_estado: number | null;
+  descripcion: string | null;
+  tipo: string | null;
+  organismo_codigo: string | null;
+  organismo_nombre: string | null;
+  unidad_nombre: string | null;
+  rut_unidad: string | null;
+  region: string | null;
+  comuna: string | null;
+  /** `numeric` de Postgres: llega como texto. */
+  monto_estimado: string | number | null;
+  moneda: string | null;
   detalle: unknown;
+  fecha_publicacion: Date | null;
   fecha_cierre: Date | null;
+  fecha_adjudicacion: Date | null;
   actualizado_en: Date;
 };
 
 export async function obtenerLicitacion(sql: Sql, codigo: string): Promise<LicitacionGuardada | null> {
   const [fila] = await sql<LicitacionGuardada[]>`
-    select codigo, nombre, estado, codigo_estado, detalle, fecha_cierre, actualizado_en
+    select codigo, nombre, estado, codigo_estado, descripcion, tipo,
+           organismo_codigo, organismo_nombre, unidad_nombre, rut_unidad,
+           region, comuna, monto_estimado, moneda, detalle,
+           fecha_publicacion, fecha_cierre, fecha_adjudicacion, actualizado_en
     from licitaciones where codigo = ${codigo}`;
   return fila ?? null;
+}
+
+export type ItemGuardado = {
+  correlativo: number;
+  codigo_producto: string | null;
+  codigo_categoria: string | null;
+  categoria: string | null;
+  nombre_producto: string | null;
+  descripcion: string | null;
+  cantidad: string | number | null;
+  unidad: string | null;
+  proveedor_rut: string | null;
+  proveedor_nombre: string | null;
+  cantidad_adjudicada: string | number | null;
+  monto_unitario: string | number | null;
+};
+
+/** Ítems guardados de una licitación, en el orden en que los manda la API. */
+export async function itemsGuardados(sql: Sql, codigo: string): Promise<ItemGuardado[]> {
+  return sql<ItemGuardado[]>`
+    select correlativo, codigo_producto, codigo_categoria, categoria,
+           nombre_producto, descripcion, cantidad, unidad,
+           proveedor_rut, proveedor_nombre, cantidad_adjudicada, monto_unitario
+    from items where codigo_licitacion = ${codigo}
+    order by correlativo`;
 }
 
 /** Códigos para el sitemap (las más recientes primero). */

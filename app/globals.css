@@ -45,6 +45,8 @@
   --aviso-suave: #fff5e0;
   --info-suave: #e9f0fb;
   --info: #1d4e89;
+  /* El logotipo del pie es negro sobre transparente: en oscuro se invierte. */
+  --filtro-logo: none;
 
   /* Elevación en capas: una sombra de contacto y otra de difusión */
   --sombra-1: 0 1px 2px rgba(10, 35, 22, 0.05), 0 1px 3px rgba(10, 35, 22, 0.04);
@@ -89,6 +91,7 @@
     --aviso-suave: #2a2214;
     --info-suave: #16202e;
     --info: #9dc2f0;
+    --filtro-logo: invert(1);
 
     --sombra-1: 0 1px 2px rgba(0, 0, 0, 0.5);
     --sombra-2: 0 2px 4px -2px rgba(0, 0, 0, 0.5), 0 6px 14px -4px rgba(0, 0, 0, 0.5);
@@ -123,6 +126,7 @@
   --aviso-suave: #2a2214;
   --info-suave: #16202e;
   --info: #9dc2f0;
+  --filtro-logo: invert(1);
 
   --sombra-1: 0 1px 2px rgba(0, 0, 0, 0.5);
   --sombra-2: 0 2px 4px -2px rgba(0, 0, 0, 0.5), 0 6px 14px -4px rgba(0, 0, 0, 0.5);
@@ -331,9 +335,13 @@ img { max-width: 100%; }
 
 /* ─── Estructura ─── */
 
-main {
+/* `main` también lleva .contenedor, y esa clase gana por especificidad: con
+   el selector `main` a secas su `padding: 0 20px` borraba el aire de arriba y
+   el contenido quedaba pegado a la cabecera en todas las páginas. */
+main.contenedor {
   flex: 1 0 auto;
-  padding: 28px 0 56px;
+  padding-top: 28px;
+  padding-bottom: 56px;
 }
 
 h1 {
@@ -391,6 +399,23 @@ h1 {
 
 @media (max-width: 560px) {
   .hero { padding: 26px 20px 22px; }
+}
+
+/* ─── Estado de la página (error y 404) ─── */
+
+/* Estas dos pantallas son un mensaje corto y un botón. Sin acotarlas, la
+   tarjeta se estira a todo el ancho y queda pegada a la cabecera, que es lo
+   contrario de lo que necesita alguien que acaba de toparse con un error. */
+.estado-pagina {
+  max-width: 540px;
+  margin: 56px auto;
+  text-align: center;
+}
+.estado-pagina h1 { font-size: clamp(1.4rem, 1.1rem + 1.4vw, 1.85rem); }
+.estado-pagina p { color: var(--texto-suave); margin: 0 0 20px; }
+
+@media (max-width: 700px) {
+  .estado-pagina { margin: 32px auto; }
 }
 
 /* ─── Tarjetas y avisos ─── */
@@ -849,22 +874,29 @@ tbody tr:hover { background: var(--superficie-2); }
 
 /* ─── Pie ─── */
 
+/* El pie no compite con el contenido: su caja se acota aparte de --ancho,
+   porque en una pantalla ancha el texto legal estirado a 1120px se lee como
+   un segundo bloque de contenido y no como una nota al pie. */
 .pie {
   flex-shrink: 0;
   background: var(--superficie);
   border-top: 1px solid var(--borde);
-  padding: 32px 0 40px;
+  padding: 26px 0 30px;
   color: var(--texto-suave);
-  font-size: 0.89rem;
+  font-size: 0.85rem;
+  line-height: 1.55;
   text-align: center;
 }
+.pie .contenedor { max-width: 640px; }
 .pie img {
-  width: 52px;
-  height: auto;
-  border-radius: 50%;
+  width: 148px;
+  height: 44px;
+  object-fit: cover;
+  object-position: center;
+  filter: var(--filtro-logo);
   margin-bottom: 8px;
 }
-.pie p { margin: 6px auto; max-width: 70ch; }
+.pie p { margin: 5px auto; max-width: 54ch; }
 .pie a { color: var(--enlace); }
 
 /* ─── Mi lista de hoy ─── */

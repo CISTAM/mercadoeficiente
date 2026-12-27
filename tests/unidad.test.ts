@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { agregarMes, cuantil, porcentajeSobrePresupuestoDeLicitaciones, resolverColumnas } from "../lib/agregadosLicitaciones.ts";
 import { debeProcesar, normalizarEtag } from "../lib/archivos.ts";
 import { filtrosDesdeUrl } from "../lib/busqueda.ts";
+import type { LicitacionGuardada } from "../lib/busqueda.ts";
+import { fichaDesdeFila } from "../lib/ficha.ts";
 import { indiceColumnas } from "../lib/datosAbiertos.ts";
 import { diaChile, fechaMercadoPublico, fechaParaApi } from "../lib/fechas.ts";
 import { generarIcs, textoIcs } from "../lib/ics.ts";
@@ -207,4 +209,96 @@ test("separarPorMinimo oculta los grupos con menos de 5 observaciones", () => {
   assert.equal(visibles.length, 2);
   assert.equal(ocultos, 1);
   assert.ok(PATRON_PRODUCTO.test("44121500") && !PATRON_PRODUCTO.test("4412"));
+});
+
+// ─── Ficha armada con lo guardado, cuando la API no responde ───────────────
+
+const filaGuardada = (extra: Partial<LicitacionGuardada> = {}): LicitacionGuardada => ({
+  codigo: "1513-7-LR26",
+  nombre: "Agua Provincial SEM 1-2027",
+  estado: "Publicada",
+  codigo_estado: 5,
+  descripcion: null,
+  tipo: null,
+  organismo_codigo: null,
+  organismo_nombre: null,
+  unidad_nombre: null,
+  rut_unidad: null,
+  region: null,
+  comuna: null,
+  monto_estimado: null,
+  moneda: null,
+  detalle: null,
+  fecha_publicacion: null,
+  fecha_cierre: new Date("2026-12-28T18:01:00.000Z"),
+  fecha_adjudicacion: null,
+  actualizado_en: new Date("2026-12-27T17:24:00.000Z"),
+  ...extra,
+});
+
+test("fichaDesdeFila arma lo mínimo para decidir: nombre, estado y cierre", () => {
+  const d = fichaDesdeFila(filaGuardada(), []);
+  assert.equal(d.CodigoExterno, "1513-7-LR26");
+  assert.equal(d.Nombre, "Agua Provincial SEM 1-2027");
+  assert.equal(d.CodigoEstado, 5);
+  // La fecha lleva Z: `fechaMercadoPublico` la respeta en vez de leerla como
+  // hora de Chile, que la correría tres horas.
+  assert.equal(fechaMercadoPublico(d.Fechas?.FechaCierre)?.toISOString(), "2026-12-28T18:01:00.000Z");
+  assert.deepEqual(d.Items, { Cantidad: 0, Listado: [] });
+});
+
+test("fichaDesdeFila no inventa: lo que falta queda sin definir, no en cero ni vacío", () => {
+  const d = fichaDesdeFila(filaGuardada(), []);
+  assert.equal(d.MontoEstimado, undefined, "sin monto no es 0: un 0 diría que el organismo informó cero");
+  assert.equal(d.Descripcion, undefined);
+  assert.equal(d.Comprador?.NombreOrganismo, undefined);
+  assert.equal(d.Fechas?.FechaPublicacion, undefined);
+  assert.equal(d.Moneda, "CLP", "la moneda sí tiene un valor por omisión, como en la API");
+});
+
+test("fichaDesdeFila convierte los numeric de Postgres, que llegan como texto", () => {
+  const d = fichaDesdeFila(filaGuardada({ monto_estimado: "5500000.00", moneda: "CLP" }), []);
+  assert.equal(d.MontoEstimado, 5500000);
+  assert.equal(desglosarIva(d.MontoEstimado).total, 5500000);
+});
+
+test("fichaDesdeFila pasa los ítems guardados y su adjudicación", () => {
+  const d = fichaDesdeFila(filaGuardada(), [
+    {
+      correlativo: 1,
+      codigo_producto: "43211503",
+      codigo_categoria: "43211503",
+      categoria: "Tecnología / Computadores",
+      nombre_producto: "Notebook",
+      descripcion: "14 pulgadas",
+      cantidad: "3",
+      unidad: "Unidad",
+      proveedor_rut: "76.111.111-1",
+      proveedor_nombre: "Comercial Ltda.",
+      cantidad_adjudicada: "3",
+      monto_unitario: "450000",
+    },
+    {
+      correlativo: 2,
+      codigo_producto: "44121500",
+      codigo_categoria: null,
+      categoria: null,
+      nombre_producto: "Resmas",
+      descripcion: null,
+      cantidad: "10",
+      unidad: null,
+      proveedor_rut: null,
+      proveedor_nombre: null,
+      cantidad_adjudicada: null,
+      monto_unitario: null,
+    },
+  ]);
+  const items = d.Items?.Listado ?? [];
+  assert.equal(items.length, 2);
+  assert.equal(items[0].Cantidad, 3);
+  assert.equal(items[0].Adjudicacion?.NombreProveedor, "Comercial Ltda.");
+  assert.equal(items[0].Adjudicacion?.MontoUnitario, 450000);
+  // Sin proveedor la adjudicación va en null, como la manda la API: así la
+  // pantalla muestra "—" y no una adjudicación a nadie.
+  assert.equal(items[1].Adjudicacion, null);
 });
