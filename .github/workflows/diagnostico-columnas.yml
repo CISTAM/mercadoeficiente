@@ -1,0 +1,58 @@
+# Mira qué columnas y qué valores trae de verdad un CSV de Datos Abiertos.
+#
+# Se corre a mano cuando hay que verificar el formato: antes de confiar en una
+# columna nueva, o cuando un agregado sale en cero sin que nada falle. Vive en
+# CI porque el equipo del dueño no descarga estos archivos, y acá además la red
+# es rápida.
+#
+# No usa secretos ni toca la base: solo lee el archivo público.
+name: Diagnóstico de columnas
+
+on:
+  workflow_dispatch:
+    inputs:
+      fuente:
+        description: Qué CSV mirar
+        type: choice
+        options: [licitaciones, ordenes]
+        default: licitaciones
+      anio:
+        description: Año (AAAA)
+        default: "2026"
+      mes:
+        description: Mes (1-12)
+        default: "11"
+      muestra:
+        description: Cuántas filas mirar
+        default: "20000"
+
+permissions: {}
+
+jobs:
+  diagnostico:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar
+        run: npm ci --ignore-scripts
+
+      - name: Mirar el CSV
+        env:
+          MUESTRA: ${{ inputs.muestra }}
+          FUENTE: ${{ inputs.fuente }}
+          ANIO: ${{ inputs.anio }}
+          MES: ${{ inputs.mes }}
+        run: npm run diagnostico-columnas -- "$FUENTE" "$ANIO" "$MES"

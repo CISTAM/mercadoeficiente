@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agregarMes, cuantil, porcentajeSobrePresupuestoDeLicitaciones, resolverColumnas } from "../lib/agregadosLicitaciones.ts";
+import {
+  agregarMes,
+  cuantil,
+  interpretarSeleccionada,
+  porcentajeSobrePresupuestoDeLicitaciones,
+  resolverColumnas,
+} from "../lib/agregadosLicitaciones.ts";
 import { debeProcesar, normalizarEtag } from "../lib/archivos.ts";
 import { filtrosDesdeUrl } from "../lib/busqueda.ts";
 import type { LicitacionGuardada } from "../lib/busqueda.ts";
@@ -161,16 +167,17 @@ test("resolverColumnas: falla con mensaje claro si falta una obligatoria", () =>
 });
 
 test("agregarMes: medianas, cuartiles, proveedores, % adjudicado y win rate cuadran a mano", async () => {
+  // Los valores son los del CSV de verdad, no "Si"/"No": ver `interpretarSeleccionada`.
   const L = (lic: string, rut: string, precio: string, sel: string, adj = "", pres = "1000") => [lic, "ORG1", "44121500", rut, precio, sel, adj, pres];
   const r = await agregarMes(
     await tablaDe([
-      L("1-1-LE26", "1-9", "100", "No"),
-      L("1-1-LE26", "2-7", "200", "Si", "200"),
-      L("1-1-LE26", "3-5", "300", "No"),
-      L("1-1-LE26", "3-5", "300", "No"), // misma oferta en otra fila: no cuenta doble en proveedores
-      L("2-2-LE26", "1-9", "400", "Si", "400", "3000"),
-      L("3-3-LE26", "", "", "No"), // sin oferta: no entra
-      ["4-4-LE26", "ORG2", "44121500", "1-9", "1,07e+02", "No", "", "500"], // aproximado
+      L("1-1-LE26", "1-9", "100", "No Seleccionada"),
+      L("1-1-LE26", "2-7", "200", "Seleccionada", "200"),
+      L("1-1-LE26", "3-5", "300", "No Seleccionada"),
+      L("1-1-LE26", "3-5", "300", "No Seleccionada"), // misma oferta en otra fila: no cuenta doble en proveedores
+      L("2-2-LE26", "1-9", "400", "Seleccionada", "400", "3000"),
+      L("3-3-LE26", "", "", "No Seleccionada"), // sin oferta: no entra
+      ["4-4-LE26", "ORG2", "44121500", "1-9", "1,07e+02", "No Seleccionada", "", "500"], // aproximado
     ]),
   );
   assert.equal(r.filas, 7);
@@ -197,11 +204,90 @@ test("agregarMes: medianas, cuartiles, proveedores, % adjudicado y win rate cuad
 
 test("agregarMes: el resultado no crece con el número de filas, solo con los grupos", async () => {
   const filas: string[][] = [];
-  for (let i = 0; i < 5000; i++) filas.push(["1-1-LE26", "ORG1", "44121500", "1-9", String(100 + (i % 10)), "No", "", "1000"]);
+  // Una gana, porque un mes entero sin ganadores es ahora un error a propósito.
+  for (let i = 0; i < 5000; i++)
+    filas.push(["1-1-LE26", "ORG1", "44121500", "1-9", String(100 + (i % 10)), i === 0 ? "Seleccionada" : "No Seleccionada", "", "1000"]);
   const r = await agregarMes(await tablaDe(filas));
   assert.equal(r.filas, 5000);
   assert.equal(r.productos.length, 1);
   assert.equal(r.proveedores.length, 1);
+});
+
+test("la oferta ganadora se reconoce por el texto entero, no por contenerlo", () => {
+  // El valor real del CSV. "No Seleccionada" contiene "Seleccionada": un
+  // `includes` habría dado por ganador a todo el mundo.
+  assert.equal(interpretarSeleccionada("Seleccionada"), true);
+  assert.equal(interpretarSeleccionada("No Seleccionada"), false);
+  // Mayúsculas, espacios y tilde no cambian nada.
+  assert.equal(interpretarSeleccionada("  SELECCIONADA "), true);
+  assert.equal(interpretarSeleccionada("no seleccionada"), false);
+  // Lo que traía el lector viejo se sigue aceptando, por si el formato vuelve.
+  assert.equal(interpretarSeleccionada("Si"), true);
+  assert.equal(interpretarSeleccionada("Sí"), true);
+  assert.equal(interpretarSeleccionada("No"), false);
+  // Lo que no se entiende no es "no ganó": es que no sabemos.
+  assert.equal(interpretarSeleccionada("Adjudicada"), null);
+  assert.equal(interpretarSeleccionada(""), null);
+  assert.equal(interpretarSeleccionada(null), null);
+});
+
+test("si no se entiende ningún valor de la columna, la carga se cae", async () => {
+  // Es exactamente lo que pasó durante nueve meses: la columna traía valores
+  // que el lector no entendía, nadie ganaba, y la base guardaba ceros sin que
+  // nada fallara. El mensaje tiene que nombrar lo que no se entendió.
+  await assert.rejects(
+    agregarMes(
+      await tablaDe([
+        ["1-1-LE26", "ORG1", "44121500", "1-9", "100", "Vaya a saber", "", "1000"],
+        ["1-1-LE26", "ORG1", "44121500", "2-7", "200", "Vaya a saber", "", "1000"],
+      ]),
+    ),
+    (e: Error) => {
+      assert.match(e.message, /no se entendió ningún valor/i);
+      assert.match(e.message, /"Vaya a saber" \(2\)/);
+      assert.match(e.message, /diagnosticoColumnas/);
+      return true;
+    },
+  );
+});
+
+test("un mes donde de verdad nadie ganó NO se cae: eso es un dato, no una falla", async () => {
+  // La distinción que importa: el guardarraíl mira si la columna se entiende,
+  // no si alguien ganó. Puras ofertas perdedoras es algo que pasa —licitaciones
+  // aún sin adjudicar, desiertas, revocadas— y caerse ahí sería silenciar un
+  // mes legítimo. Una versión anterior de este guardarraíl hacía justo eso y
+  // rompió dos pruebas que ya existían.
+  const r = await agregarMes(
+    await tablaDe([
+      ["1-1-LE26", "ORG1", "44121500", "1-9", "100", "No Seleccionada", "", "1000"],
+      ["1-1-LE26", "ORG1", "44121500", "2-7", "200", "No Seleccionada", "", "1000"],
+    ]),
+  );
+  assert.equal(r.proveedores.length, 2);
+  assert.equal(
+    r.proveedores.reduce((s, p) => s + p.ganadas, 0),
+    0,
+  );
+});
+
+test("basta con que una fila se entienda para no dar la alarma", async () => {
+  // Un valor raro suelto no es el formato cambiado: mientras el resto se lea,
+  // se sigue adelante y ese valor solo no cuenta como ganador.
+  const r = await agregarMes(
+    await tablaDe([
+      ["1-1-LE26", "ORG1", "44121500", "1-9", "100", "Seleccionada", "100", "1000"],
+      ["1-1-LE26", "ORG1", "44121500", "2-7", "200", "¿?", "", "1000"],
+    ]),
+  );
+  assert.equal(r.proveedores.find((p) => p.rut === "1-9")?.ganadas, 1);
+  assert.equal(r.proveedores.find((p) => p.rut === "2-7")?.ganadas, 0);
+});
+
+test("sin ofertas no hay nada que exigir: un mes vacío de postulantes no se cae", async () => {
+  // "Nadie postuló" tampoco es "el lector está roto".
+  const r = await agregarMes(await tablaDe([["1-1-LE26", "ORG1", "44121500", "", "", "No Seleccionada", "", "1000"]]));
+  assert.equal(r.licitaciones, 1);
+  assert.equal(r.proveedores.length, 0);
 });
 
 test("separarPorMinimo oculta los grupos con menos de 5 observaciones", () => {

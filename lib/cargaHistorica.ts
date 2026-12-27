@@ -33,6 +33,12 @@ export type OpcionesCarga = {
   desde: Mes;
   /** Tiempo máximo en ms. No se corta un mes a la mitad: se mira antes de abrir cada uno. */
   limiteMs: number;
+  /**
+   * Procesa los meses aunque ya estén registrados con el mismo ETag. Hace falta
+   * cuando cambia el código que agrega, no el archivo: los datos guardados
+   * quedaron mal y el ETag, por definición, no se entera.
+   */
+  forzar?: boolean;
   ahora?: () => number;
   descargar?: typeof descargarMes;
   abrir?: typeof abrirTabla;
@@ -98,7 +104,7 @@ export async function cargarHistorico(o: OpcionesCarga): Promise<ResumenCarga> {
       try {
         const d = await descargar(fuente, m.anio, m.mes);
         const { procesar } = await revisarMes(o.sql, fuente, m.anio, m.mes, d.etag);
-        if (!procesar) {
+        if (!procesar && !o.forzar) {
           // Sin leer el cuerpo: cierra la respuesta para no bajar el archivo.
           await d.bytes[Symbol.asyncIterator]().return?.();
           resumen.saltados.push(ref);

@@ -7,6 +7,7 @@ import { codigosProductos, obtenerProducto } from "../lib/producto.ts";
 import { agregadosDeProducto, procesarMes, winRateDeProveedor } from "../lib/agregadosLicitaciones.ts";
 import { indiceColumnas } from "../lib/datosAbiertos.ts";
 import { mesesProcesados, obtenerArchivo, registrarArchivo, revisarMes } from "../lib/archivos.ts";
+import { cargarHistorico } from "../lib/cargaHistorica.ts";
 import { buscar, obtenerLicitacion, opcionesFiltros } from "../lib/busqueda.ts";
 import { obtenerFicha } from "../lib/ficha.ts";
 import { armarLista, CIERRES, FILTROS_POR_DEFECTO, opcionesDePerfil, type FiltrosLista } from "../lib/lista.ts";
@@ -976,6 +977,77 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
 
     test("un código con formato inválido no llega ni a la base", async () => {
       assert.equal(await obtenerFicha("no-es-un-codigo"), null);
+    });
+  });
+
+  describe("reprocesar un mes ya cargado", () => {
+    // Cuando cambia el código que agrega, los datos guardados quedan mal pero
+    // el archivo no cambió, así que su ETag tampoco: sin forzar, la carga se
+    // saltaría justo los meses que hay que rehacer. Así estuvieron nueve meses
+    // de win rate en cero.
+    const ENC = ["CodigoExterno", "CodigoOrganismo", "CodigoProductoONU", "RutProveedor", "MontoUnitarioOferta", "Oferta seleccionada", "MontoLineaAdjudica", "MontoEstimado"];
+    const FILAS = [["9-9-LE26", "ORG9", "44121500", "9-9", "100", "Seleccionada", "100", "1000"]];
+
+    function entorno() {
+      const vistos: string[] = [];
+      const descargar = async () => ({ etag: '"igual"', modificado: null, bytes: (async function* () {})() });
+      const abrir = async () => {
+        async function* gen() {
+          yield* FILAS;
+        }
+        return { columnas: ENC, indice: indiceColumnas(ENC), filas: gen() };
+      };
+      return { vistos, descargar, abrir };
+    }
+
+    const mes = { anio: 2025, mes: 3 };
+
+    test("sin forzar, un mes con el mismo ETag se salta", async () => {
+      await sql`delete from archivos_procesados where fuente = 'licitaciones' and anio = 2025`;
+      const { descargar, abrir } = entorno();
+      const comun = {
+        sql,
+        hoy: mes,
+        desde: mes,
+        limiteMs: 60_000,
+        descargar: descargar as never,
+        abrir: abrir as never,
+      };
+      const procesador = async (tabla: never, anio: number, m: number, etag: string | null) => {
+        const x = await procesarMes(sql, tabla, anio, m, etag);
+        return { filas: x.filas, registros: x.licitaciones };
+      };
+      const primera = await cargarHistorico({ ...comun, procesadores: { licitaciones: procesador as never } });
+      assert.equal(primera.procesados.length, 1, "la primera vez sí se procesa");
+
+      const segunda = await cargarHistorico({ ...comun, procesadores: { licitaciones: procesador as never } });
+      assert.equal(segunda.procesados.length, 0);
+      assert.equal(segunda.saltados.length, 1, "el mismo ETag se salta");
+    });
+
+    test("con forzar, el mismo mes se vuelve a procesar", async () => {
+      const { descargar, abrir } = entorno();
+      const procesador = async (tabla: never, anio: number, m: number, etag: string | null) => {
+        const x = await procesarMes(sql, tabla, anio, m, etag);
+        return { filas: x.filas, registros: x.licitaciones };
+      };
+      const r = await cargarHistorico({
+        sql,
+        hoy: mes,
+        desde: mes,
+        limiteMs: 60_000,
+        forzar: true,
+        descargar: descargar as never,
+        abrir: abrir as never,
+        procesadores: { licitaciones: procesador as never },
+      });
+      assert.equal(r.procesados.length, 1);
+      assert.equal(r.saltados.length, 0);
+      // Y el dato quedó bien: la oferta marcada "Seleccionada" cuenta como ganada.
+      const w = await winRateDeProveedor(sql, "9-9");
+      assert.equal(w.ganadas, 1);
+      assert.equal(w.ofertadas, 1);
+      assert.equal(w.tasa, 1);
     });
   });
 });
