@@ -4,6 +4,19 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.21.0] - 2026-12-27
+
+### Added
+
+- **"Cómo se gana esta licitación" en la ficha** (`components/ComoSeGana.tsx`, `lib/competencia.ts`, `app/licitacion/[codigo]/page.tsx`, `app/globals.css`). Es el bloque que oferente.cl muestra arriba del detalle, con dos diferencias: cada número dice **de cuántas licitaciones sale** y no hace falta cuenta para verlo. Trae a qué precio se adjudica el producto —rango intercuartil de lo adjudicado sobre el presupuesto, traducido a pesos con el monto de esta licitación— y cómo compra el organismo: si gana la oferta más barata, cuánto del presupuesto adjudica, cuántas termina sin adjudicar y cuántas empresas suelen ofertar. "Gana la más barata" se compara contra el promedio del mercado, porque un 54 % pelado no dice si es mucho o poco.
+- **Aviso cuando el rango de precios es demasiado ancho para servir.** Verificado en una licitación real del Ejército (`3540-93-L126`): 20 licitaciones del mismo producto dieron un rango del **22 % al 80 %** del presupuesto, casi cuatro veces de ancho. El rango es el que es y estrecharlo sería inventar, pero un número así no permite decidir un precio, así que la pantalla lo dice en vez de presentarlo como una guía.
+- **`lib/competencia.ts`: tres consultas sobre `ofertas`.** `rangoDeAdjudicacion` usa `adjudicado` y no `monto` porque son cosas distintas: `monto` es la suma de los precios **unitarios** ofertados y el CSV no trae la cantidad, así que dividirlo por el presupuesto no da una fracción de nada. `comoCompra` mide "ganó la más barata" **solo entre ofertas que cubren las mismas líneas** que la ganadora. Ninguna publica nada bajo cinco licitaciones: con tres, el cuartil alto y el bajo son dos puntos sueltos.
+
+### Changed
+
+- **Los meses recientes no entran en las estadísticas de resultados** (`MESES_MADUROS`, tres meses). No es una preferencia: medido en producción, la fracción de grupos sin nada adjudicado sube parejo hacia el presente —21,4 % en 2026-04, 28,2 % en 2026-09, 49,7 % en 2026-11 y **75,4 % en 2026-12**— porque "sin adjudicar" en un mes reciente significa casi siempre "todavía no se adjudica". Sin el filtro, la ficha diría que el organismo deja desierta tres de cada cuatro licitaciones. Con él, el número cae al 16-32 % según el organismo, el mismo vecindario que publica oferente.cl.
+- **Los montos adjudicados absurdos se descartan por sobre un billón** (`TOPE_ADJUDICADO`). Son 6 grupos de 117.541 cuyos montos suman más que el PIB mundial; el peor, 6,889e15, es exactamente 83.000.000², como si la cantidad de la línea se hubiera llenado con el precio. Sacando solo esos, septiembre de 2026 da $480.382.315.964, que reproduce la cifra medida a mano sobre el CSV. Un corte más agresivo —descartar lo que supere cien veces su presupuesto— saca 105 grupos y baja el total un 30 %, o sea corta datos buenos.
+
 ## [5.20.0] - 2026-12-27
 
 ### Added
@@ -375,6 +388,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.21.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.20.0...v5.21.0
 [5.20.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.19.0...v5.20.0
 [5.19.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.18.1...v5.19.0
 [5.18.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.18.0...v5.18.1

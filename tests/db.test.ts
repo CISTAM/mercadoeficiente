@@ -8,6 +8,7 @@ import { agregadosDeProducto, procesarMes, winRateDeProveedor } from "../lib/agr
 import { indiceColumnas } from "../lib/datosAbiertos.ts";
 import { mesesProcesados, obtenerArchivo, registrarArchivo, revisarMes } from "../lib/archivos.ts";
 import { cargarHistorico } from "../lib/cargaHistorica.ts";
+import { comoCompra, ganaElMasBaratoEnElMercado, rangoDeAdjudicacion } from "../lib/competencia.ts";
 import { competidoresDeProveedor, historialDeProveedor, organismosDeProveedor, resumenDeProveedor } from "../lib/proveedor.ts";
 import { buscar, obtenerLicitacion, opcionesFiltros } from "../lib/busqueda.ts";
 import { obtenerFicha } from "../lib/ficha.ts";
@@ -1242,6 +1243,106 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
       // D-4 se adjudicó por muy debajo del presupuesto; A-1 por dos tercios.
       const d = filas.find((f) => f.codigo_licitacion === "D-4-LE26")!;
       assert.equal(Number(d.adjudicado) / Number(d.presupuesto), 1000000 / 9000000);
+    });
+  });
+
+  describe("cómo se gana una compra", () => {
+    // Un organismo con seis licitaciones, que es el mínimo para publicar una
+    // estadística. HOY está fijo para que el filtro de meses cerrados no
+    // dependa de cuándo se corran las pruebas.
+    const HOY = new Date("2026-01-15T00:00:00Z");
+    const ENC2 = ["CodigoExterno", "CodigoOrganismo", "CodigoProductoONU", "RutProveedor", "MontoUnitarioOferta", "Oferta seleccionada", "MontoLineaAdjudica", "MontoEstimado"];
+    const S2 = "Seleccionada";
+    const N2 = "No Seleccionada";
+    const P = "55101500";
+    const FILAS2 = [
+      // Gana la más barata, y se adjudica el 50 % del presupuesto.
+      ["G-1-LE26", "ORG9", P, "11.111.111-1", "400", S2, "500", "1000"],
+      ["G-1-LE26", "ORG9", P, "22.222.222-2", "600", N2, "", "1000"],
+      // Gana la más CARA: el organismo no decide solo por precio.
+      ["G-2-LE26", "ORG9", P, "11.111.111-1", "900", S2, "900", "1000"],
+      ["G-2-LE26", "ORG9", P, "22.222.222-2", "500", N2, "", "1000"],
+      // Gana la más barata.
+      ["G-3-LE26", "ORG9", P, "22.222.222-2", "300", S2, "400", "1000"],
+      ["G-3-LE26", "ORG9", P, "11.111.111-1", "800", N2, "", "1000"],
+      // Un solo oferente: no entra en "¿gana la más barata?".
+      ["G-4-LE26", "ORG9", P, "11.111.111-1", "700", S2, "700", "1000"],
+      // Desierta: nadie seleccionado.
+      ["G-5-LE26", "ORG9", P, "11.111.111-1", "600", N2, "", "1000"],
+      ["G-5-LE26", "ORG9", P, "22.222.222-2", "650", N2, "", "1000"],
+      // Sexta, para llegar al mínimo.
+      ["G-6-LE26", "ORG9", P, "11.111.111-1", "500", S2, "600", "1000"],
+      ["G-6-LE26", "ORG9", P, "22.222.222-2", "550", N2, "", "1000"],
+    ];
+
+    before(async () => {
+      async function* gen() {
+        yield* FILAS2;
+      }
+      await procesarMes(sql, { columnas: ENC2, indice: indiceColumnas(ENC2), filas: gen() }, 2025, 9, '"competencia"');
+    });
+
+    test("el rango de adjudicación sale de adjudicado/presupuesto, no del monto ofertado", async () => {
+      // Razones adjudicadas: 0,5 · 0,9 · 0,4 · 0,7 · 0,6 (la desierta no entra).
+      // Aplicadas a un presupuesto de 2.000 dan el rango en pesos.
+      const r = await rangoDeAdjudicacion(sql, "55101500", 2000, HOY);
+      assert.ok(r, "con 5 licitaciones adjudicadas debe haber rango");
+      assert.equal(r.n, 5);
+      assert.equal(r.mediana, 0.6);
+      assert.equal(r.tipico, 1200); // 2000 × 0,6
+      assert.equal(r.p25, 0.5);
+      assert.equal(r.desde, 1000);
+      assert.equal(r.p75, 0.7);
+      assert.equal(r.hasta, 1400);
+      // 0,7 / 0,5 no llega al doble, así que el rango sirve para orientar un
+      // precio. Cuando sí lo pasa, la pantalla avisa en vez de callarlo: medido
+      // en una licitación real, 20 licitaciones del mismo producto dieron un
+      // rango de 22 % a 80 % del presupuesto.
+      assert.equal(r.disperso, false);
+    });
+
+    test("sin presupuesto de la compra, el rango da la razón pero no los pesos", async () => {
+      const r = await rangoDeAdjudicacion(sql, "55101500", null, HOY);
+      assert.ok(r);
+      assert.equal(r.mediana, 0.6);
+      assert.equal(r.desde, null);
+      assert.equal(r.tipico, null);
+      assert.equal(r.hasta, null);
+    });
+
+    test("un producto con pocas licitaciones no publica rango: es anécdota, no tendencia", async () => {
+      assert.equal(await rangoDeAdjudicacion(sql, "99999999", 1000, HOY), null);
+    });
+
+    test("cómo compra el organismo: gana la más barata 2 de 3 veces", async () => {
+      const c = await comoCompra(sql, "ORG9", HOY);
+      assert.ok(c);
+      assert.equal(c.licitaciones, 6);
+      // G-1 y G-3 las gana la más barata; G-2 la más cara. G-4 tiene un solo
+      // oferente y G-5 no tiene ganador, así que ninguna de las dos cuenta.
+      assert.equal(c.conCompetencia, 3);
+      assert.equal(c.ganaElMasBarato, 2 / 3);
+      // G-5 quedó sin nada adjudicado: 1 de 6.
+      assert.equal(c.sinAdjudicar, 1 / 6);
+      assert.equal(c.pagaElPresupuesto, 0.6);
+    });
+
+    test("los meses recientes NO entran: 'sin adjudicar' sería casi todo", async () => {
+      // Medido en producción: 21,4 % en un mes cerrado contra 75,4 % en el mes
+      // en curso. Con HOY en 2025-10, el mes 2025-9 todavía no está cerrado.
+      const c = await comoCompra(sql, "ORG9", new Date("2025-10-01T00:00:00Z"));
+      assert.equal(c, null, "un mes sin cerrar no debe producir estadística");
+    });
+
+    test("un organismo con pocas licitaciones no publica estadística", async () => {
+      assert.equal(await comoCompra(sql, "ORG-QUE-NO-EXISTE", HOY), null);
+    });
+
+    test("el mercado entero da la referencia contra la que se compara el organismo", async () => {
+      // Sin un "normal", decir "81 %" no informa: puede ser mucho o poco.
+      const m = await ganaElMasBaratoEnElMercado(sql, HOY);
+      assert.ok(m !== null, "con las licitaciones de prueba debe haber referencia");
+      assert.ok(m >= 0 && m <= 1);
     });
   });
 });
