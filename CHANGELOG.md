@@ -4,6 +4,15 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.15.0] - 2026-12-27
+
+### Added
+
+- Exportar e importar el perfil como archivo `.json` (Fase 7, paso 5). El archivo sí lleva el RUT y las marcas, al revés que el enlace para compartir: es la copia completa para llevarse a otro equipo y la única forma de mover el RUT, porque en el enlace no viaja. Se arma en el navegador y no pasa por ningún servidor.
+- Antes de importar, la pantalla muestra qué tienes ahora y qué trae el archivo, en una frase cada uno, y no toca nada hasta que lo confirmes. Cancelar deja todo como estaba. El foco se va al panel de confirmación, para que con lector de pantalla la pregunta que decide si se pisa el perfil no se quede sin leer.
+- Un archivo que no es nuestro se rechaza diciendo qué le falta, en vez de importarse como un perfil vacío encima del tuyo: se exige el sobre (`formato` y `version`), se rechaza el que venga de una versión más nueva de la que el sitio sabe leer, y se mira el tamaño antes de leerlo. El contenido del archivo se limpia como cualquier dato de afuera: un RUT mal escrito se descarta con aviso y las marcas que no se entienden se cuentan y se dicen.
+- 7 pruebas nuevas en `tests/perfil.test.ts`: el archivo va y vuelve igual con RUT y marcas dentro, seis clases de archivo ajeno se rechazan **sin perfil que importar** (que es la invariante que protege al perfil guardado), la versión del futuro se rechaza y la vieja se lee, el archivo enorme se corta antes de parsearlo, el perfil vacío no se importa pero el que solo trae marcas sí, y el resumen dice lo que hay. Quedan 78 pruebas.
+
 ## [5.14.0] - 2026-12-27
 
 ### Added
@@ -247,6 +256,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.15.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.14.0...v5.15.0
 [5.14.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.13.0...v5.14.0
 [5.13.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.12.3...v5.13.0
 [5.12.3]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.12.2...v5.12.3

@@ -87,7 +87,11 @@ export default async function Pagina() {
         </p>
         <h3>Qué se guarda y qué no</h3>
         <ul>
-          <li>Tu perfil y tus marcas viven en este navegador. Si lo limpias, se van.</li>
+          <li>
+            Tu perfil y tus marcas viven en este navegador. Si lo limpias, se van: para no perderlos, exporta el
+            archivo. Ese archivo es también la única forma de llevarte el RUT a otro equipo, porque el enlace no lo
+            lleva. Al importar uno se te muestra qué trae y qué vas a reemplazar antes de tocar nada.
+          </li>
           <li>
             Cada consulta manda al servidor qué vendes, para poder responder; no se guarda nada y no hay cuenta a la
             que atarlo.

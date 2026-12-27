@@ -322,3 +322,113 @@ export function desdeParametros(q: URLSearchParams, rut?: string | null): { perf
     rut: rut ?? null,
   });
 }
+
+// ─── Archivo JSON ──────────────────────────────────────────────────────────
+
+/**
+ * El sobre del archivo exportado. Lleva nombre y versión propios porque un
+ * archivo suelto no trae contexto: sin esto, cualquier `.json` que la persona
+ * elija por error se leería como un perfil y, al no entenderse, dejaría uno
+ * vacío encima del suyo. Con el sobre, lo que no es nuestro se rechaza diciendo
+ * qué es.
+ */
+export const FORMATO_ARCHIVO = "mercadoeficiente.perfil";
+export const VERSION_ARCHIVO = 1;
+
+/**
+ * Tope de lo que se acepta leer, en bytes. El perfil son unos cientos de bytes
+ * y las marcas, en el peor caso realista, unas decenas de kilobytes; 1 MiB deja
+ * sitio de sobra y evita que elegir un archivo equivocado —un volcado de datos,
+ * un video renombrado— congele la pestaña al parsearlo.
+ */
+export const TOPE_ARCHIVO = 1024 * 1024;
+
+export type Archivo = {
+  formato: typeof FORMATO_ARCHIVO;
+  version: number;
+  exportado: string;
+  perfil: PerfilLocal;
+};
+
+/**
+ * El perfil como texto de un archivo `.json`.
+ *
+ * Acá **sí** van el RUT y las marcas, al revés que en el enlace para compartir:
+ * el archivo es la copia completa que la persona se lleva a otro equipo, no
+ * algo que se pega en un chat. Queda indentado a propósito, para que se pueda
+ * abrir y leer antes de importarlo en otra parte.
+ */
+export function aArchivo(p: PerfilLocal, ahora: Date = new Date()): string {
+  const archivo: Archivo = {
+    formato: FORMATO_ARCHIVO,
+    version: VERSION_ARCHIVO,
+    exportado: ahora.toISOString(),
+    perfil: p,
+  };
+  return `${JSON.stringify(archivo, null, 2)}\n`;
+}
+
+/** Nombre sugerido del archivo, con la fecha para distinguir dos respaldos. */
+export function nombreDeArchivo(ahora: Date = new Date()): string {
+  return `mercadoeficiente-perfil-${ahora.toISOString().slice(0, 10)}.json`;
+}
+
+/**
+ * Lee un archivo exportado. Nunca lanza, y **nunca devuelve un perfil a medias**:
+ * o entiende el archivo y devuelve el perfil, o devuelve `error` con una frase
+ * que explica qué pasó y `perfil` en `null`. Esa distinción es la que permite
+ * que la pantalla no pise nada cuando el archivo no sirve: sin un perfil que
+ * ofrecer, no hay nada que confirmar.
+ *
+ * El contenido viene de un archivo que eligió la persona, así que se trata como
+ * dato ajeno: pasa entero por `normalizarPerfil`, igual que el enlace.
+ */
+export function desdeArchivo(texto: string): { perfil: PerfilLocal | null; avisos: string[]; error: string | null } {
+  const fuera = (error: string) => ({ perfil: null, avisos: [] as string[], error });
+  if (texto.length > TOPE_ARCHIVO) {
+    return fuera(`El archivo pesa más de ${Math.round(TOPE_ARCHIVO / 1024)} KB, así que no es un perfil nuestro.`);
+  }
+  let crudo: unknown;
+  try {
+    crudo = JSON.parse(texto);
+  } catch {
+    return fuera("El archivo no es un JSON válido. ¿Es el que exportaste desde esta página?");
+  }
+  if (!crudo || typeof crudo !== "object" || Array.isArray(crudo)) {
+    return fuera("El archivo no tiene la forma de un perfil exportado.");
+  }
+  const v = crudo as Record<string, unknown>;
+  if (v.formato !== FORMATO_ARCHIVO) {
+    return fuera(`El archivo no es un perfil de Mercado Eficiente: le falta "formato": "${FORMATO_ARCHIVO}".`);
+  }
+  const version = typeof v.version === "number" ? v.version : 0;
+  if (version > VERSION_ARCHIVO) {
+    return fuera(
+      `El archivo viene de una versión más nueva (${version}) de la que este sitio sabe leer (${VERSION_ARCHIVO}). Actualiza la página e inténtalo de nuevo.`,
+    );
+  }
+  const { perfil, avisos } = normalizarPerfil(v.perfil);
+  if (perfilVacioDeVerdad(perfil) && Object.keys(perfil.marcas).length === 0) {
+    return fuera("El archivo se entiende, pero el perfil que trae está vacío: no hay nada que importar.");
+  }
+  return { perfil, avisos, error: null };
+}
+
+/**
+ * Resumen de un perfil en una frase, para mostrar qué se va a reemplazar y por
+ * qué cosa antes de tocar nada. Sin esto, "¿Confirmas?" no informa de nada.
+ */
+export function resumenDePerfil(p: PerfilLocal): string {
+  const partes: string[] = [];
+  const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+  if (p.palabras.length) partes.push(plural(p.palabras.length, "palabra", "palabras"));
+  if (p.excluir.length) partes.push(`${plural(p.excluir.length, "palabra", "palabras")} a excluir`);
+  if (p.rubros.length) partes.push(plural(p.rubros.length, "rubro", "rubros"));
+  if (p.region) partes.push(`región ${p.region}`);
+  if (p.despacho.length) partes.push(`${plural(p.despacho.length, "región", "regiones")} de despacho`);
+  if (p.montoMin !== null) partes.push(`desde $${p.montoMin.toLocaleString("es-CL")}`);
+  partes.push(p.rut ? `RUT ${p.rut}` : "sin RUT");
+  const marcas = Object.keys(p.marcas).length;
+  if (marcas) partes.push(plural(marcas, "compra marcada", "compras marcadas"));
+  return partes.length ? partes.join(", ") : "nada todavía";
+}
