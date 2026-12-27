@@ -87,13 +87,12 @@ export async function obtenerRubro(sql: Sql, codigo: string): Promise<FichaRubro
 
 /** Códigos de organismo y de rubro para el sitemap. */
 export async function codigosDirectorio(sql: Sql): Promise<{ organismos: string[]; rubros: string[] }> {
-  const [organismos, rubros] = await Promise.all([
-    sql<{ codigo: string }[]>`
-      select distinct organismo_codigo as codigo from licitaciones
-      where organismo_codigo is not null and organismo_nombre is not null`,
-    sql<{ codigo: string }[]>`
-      select distinct left(codigo_producto, 2) as codigo from items
-      where codigo_producto ~ '^[0-9]{2}' and categoria is not null`,
-  ]);
+  // Una tras otra, nunca con Promise.all: ver `db()` en lib/db.ts.
+  const organismos = await sql<{ codigo: string }[]>`
+    select distinct organismo_codigo as codigo from licitaciones
+    where organismo_codigo is not null and organismo_nombre is not null`;
+  const rubros = await sql<{ codigo: string }[]>`
+    select distinct left(codigo_producto, 2) as codigo from items
+    where codigo_producto ~ '^[0-9]{2}' and categoria is not null`;
   return { organismos: organismos.map((o) => o.codigo), rubros: rubros.map((r) => r.codigo) };
 }

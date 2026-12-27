@@ -35,10 +35,9 @@ export default async function Inicio({ searchParams }: Props) {
   let errorBase = false;
   if (hayBase()) {
     try {
-      [resultados, opciones] = await Promise.all([
-        buscar(db(), filtros),
-        opcionesFiltros(db(), { organismo: filtros.organismo }),
-      ]);
+      // Una tras otra, nunca con Promise.all: ver `db()` en lib/db.ts.
+      resultados = await buscar(db(), filtros);
+      opciones = await opcionesFiltros(db(), { organismo: filtros.organismo });
     } catch (error) {
       console.error("Error consultando la base:", error instanceof Error ? error.message : error);
       errorBase = true;

@@ -101,15 +101,15 @@ export async function buscar(sql: Sql, f: Filtros): Promise<{ filas: Resultado[]
           : sql`l.fecha_cierre asc nulls last`;
   const pagina = f.pagina ?? 1;
 
-  const [filas, [{ total }]] = await Promise.all([
-    sql<Resultado[]>`
-      select l.codigo, l.nombre, l.estado, l.organismo_nombre, l.region,
-             l.monto_estimado::text as monto_estimado, l.moneda, l.fecha_publicacion, l.fecha_cierre
-      from licitaciones l ${where}
-      order by ${orderBy}, l.codigo
-      limit ${POR_PAGINA} offset ${(pagina - 1) * POR_PAGINA}`,
-    sql<{ total: number }[]>`select count(*)::int as total from licitaciones l ${where}`,
-  ]);
+  // Las consultas van una tras otra, nunca con Promise.all: ver el comentario de
+  // `db()` en lib/db.ts sobre el pooler de transacciones.
+  const filas = await sql<Resultado[]>`
+    select l.codigo, l.nombre, l.estado, l.organismo_nombre, l.region,
+           l.monto_estimado::text as monto_estimado, l.moneda, l.fecha_publicacion, l.fecha_cierre
+    from licitaciones l ${where}
+    order by ${orderBy}, l.codigo
+    limit ${POR_PAGINA} offset ${(pagina - 1) * POR_PAGINA}`;
+  const [{ total }] = await sql<{ total: number }[]>`select count(*)::int as total from licitaciones l ${where}`;
   return { filas, total };
 }
 
@@ -129,28 +129,27 @@ export async function opcionesFiltros(
   seleccionado?: { organismo?: string },
 ): Promise<{ regiones: Opcion[]; rubros: Opcion[]; organismos: Opcion[] }> {
   const organismoElegido = seleccionado?.organismo ?? "";
-  const [regiones, rubros, organismos] = await Promise.all([
-    sql<Opcion[]>`
-      select region as valor, region as etiqueta, count(*)::int as cantidad
-      from licitaciones where region is not null
-      group by region order by region`,
-    sql<Opcion[]>`
-      select left(codigo_producto, 2) as valor,
-             mode() within group (order by trim(split_part(categoria, '/', 1))) as etiqueta,
-             count(distinct codigo_licitacion)::int as cantidad
-      from items
-      where codigo_producto ~ '^[0-9]{2}' and categoria is not null
-      group by 1 order by etiqueta`,
-    sql<Opcion[]>`
-      select organismo_codigo as valor,
-             mode() within group (order by organismo_nombre) as etiqueta,
-             count(*)::int as cantidad
-      from licitaciones
-      where organismo_codigo is not null and organismo_nombre is not null
-      group by organismo_codigo
-      order by (organismo_codigo = ${organismoElegido}) desc, cantidad desc
-      limit ${ORGANISMOS_EN_SELECTOR}`,
-  ]);
+  // Una tras otra, nunca con Promise.all: ver `db()` en lib/db.ts.
+  const regiones = await sql<Opcion[]>`
+    select region as valor, region as etiqueta, count(*)::int as cantidad
+    from licitaciones where region is not null
+    group by region order by region`;
+  const rubros = await sql<Opcion[]>`
+    select left(codigo_producto, 2) as valor,
+           mode() within group (order by trim(split_part(categoria, '/', 1))) as etiqueta,
+           count(distinct codigo_licitacion)::int as cantidad
+    from items
+    where codigo_producto ~ '^[0-9]{2}' and categoria is not null
+    group by 1 order by etiqueta`;
+  const organismos = await sql<Opcion[]>`
+    select organismo_codigo as valor,
+           mode() within group (order by organismo_nombre) as etiqueta,
+           count(*)::int as cantidad
+    from licitaciones
+    where organismo_codigo is not null and organismo_nombre is not null
+    group by organismo_codigo
+    order by (organismo_codigo = ${organismoElegido}) desc, cantidad desc
+    limit ${ORGANISMOS_EN_SELECTOR}`;
   organismos.sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, "es"));
   return { regiones, rubros, organismos };
 }
