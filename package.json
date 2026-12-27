@@ -1,6 +1,6 @@
 {
   "name": "mercadoeficiente",
-  "version": "5.15.2",
+  "version": "5.16.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -14,6 +14,7 @@
     "test": "node --experimental-strip-types --test \"tests/**/*.test.ts\"",
     "migrar": "node --experimental-strip-types scripts/migrar.ts",
     "ingesta": "node --experimental-strip-types scripts/ingesta.ts",
+    "ingesta-compra-agil": "node --experimental-strip-types scripts/ingestaCompraAgil.ts",
     "carga-historica": "node --experimental-strip-types scripts/cargaHistorica.ts"
   },
   "dependencies": {

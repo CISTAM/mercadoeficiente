@@ -1,4 +1,4 @@
-# Trae licitaciones de Mercado Público a la base cada hora.
+# Trae licitaciones y compras ágiles de Mercado Público a la base cada hora.
 # Secretos del repo: DATABASE_URL (Supabase, conexión directa o pooler en modo
 # sesión) y MP_API_TICKET. Sin secretos, el job se salta con un aviso.
 name: Ingesta
@@ -11,6 +11,9 @@ on:
       presupuesto:
         description: Consultas máximas en esta corrida
         default: "300"
+      presupuesto_compra_agil:
+        description: Consultas máximas de Compra Ágil en esta corrida
+        default: "150"
 
 permissions: {}
 
@@ -60,3 +63,50 @@ jobs:
       - name: Ingestar
         if: steps.secretos.outputs.listos == 'true'
         run: npm run ingesta
+
+  # Job aparte, no un paso más del anterior: son dos API distintas y un fallo
+  # de Compra Ágil no tiene por qué dejar en rojo la ingesta de licitaciones,
+  # ni al revés. Corren una después de otra para no pelear por la cuota del
+  # ticket, que puede ser una sola para las dos (la guía no lo dice).
+  compra-agil:
+    needs: ingesta
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      MP_API_TICKET: ${{ secrets.MP_API_TICKET }}
+      CA_PRESUPUESTO: ${{ inputs.presupuesto_compra_agil || '150' }}
+    steps:
+      - name: Revisar secretos
+        id: secretos
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$MP_API_TICKET" ]; then
+            echo "::warning::Faltan los secretos DATABASE_URL o MP_API_TICKET: no se ingesta Compra Ágil."
+            echo "listos=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "listos=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.secretos.outputs.listos == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Node
+        if: steps.secretos.outputs.listos == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar
+        if: steps.secretos.outputs.listos == 'true'
+        run: npm ci --ignore-scripts
+
+      - name: Ingestar Compra Ágil
+        if: steps.secretos.outputs.listos == 'true'
+        run: npm run ingesta-compra-agil
