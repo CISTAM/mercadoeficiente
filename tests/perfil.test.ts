@@ -3,6 +3,8 @@ import { test } from "node:test";
 import {
   aEnlace,
   aParametros,
+  CABECERA_RUT,
+  cabecerasDePerfil,
   desdeEnlace,
   desdeParametros,
   MAXIMO_PALABRAS,
@@ -102,11 +104,14 @@ test("marcas: se guardan las de estado conocido y se descartan las demás", () =
   assert.ok(!Number.isNaN(Date.parse(p2.marcas["4-4-LE26"].fecha)));
 });
 
-test("codificar y decodificar el enlace devuelve el mismo perfil, sin las marcas", () => {
+test("codificar y decodificar el enlace devuelve el mismo perfil, sin las marcas ni el RUT", () => {
   const { perfil } = desdeEnlace(aEnlace(completo));
-  const { marcas, ...sinMarcas } = completo;
-  assert.deepEqual({ ...perfil, marcas: undefined }, { ...sinMarcas, marcas: undefined });
+  const { marcas, rut, ...compartible } = completo;
+  assert.deepEqual({ ...perfil, marcas: undefined, rut: undefined }, { ...compartible, marcas: undefined, rut: undefined });
   assert.deepEqual(perfil.marcas, {}, "las marcas no viajan en el enlace");
+  // Ni las marcas ni el RUT entran en una URL: un enlace que se pega en un chat
+  // termina escrito en el registro de peticiones de la plataforma.
+  assert.equal(perfil.rut, null, "el RUT no viaja en el enlace");
   // Las tildes y la ñ sobreviven la vuelta completa.
   assert.deepEqual(perfil.palabras, ["áreas verdes", "poda"]);
 });
@@ -118,20 +123,29 @@ test("un enlace roto no rompe la página", () => {
   }
 });
 
-test("el perfil va y vuelve por los parámetros de consulta", () => {
+test("el perfil va y vuelve por los parámetros de consulta, y el RUT va por la cabecera", () => {
   const q = aParametros(completo);
   assert.deepEqual(q.getAll("palabra"), ["áreas verdes", "poda"]);
   assert.deepEqual(q.getAll("excluir"), ["demolición"]);
-  assert.equal(q.get("rut"), "76086428-5");
   assert.equal(q.get("montoMin"), "500000");
   assert.equal(q.has("marcas"), false, "las marcas no se mandan al servidor");
+  // El RUT no va en la URL: la plataforma registra la ruta con su cadena de
+  // consulta antes de que corra código nuestro, así que ahí no se puede borrar.
+  assert.equal(q.has("rut"), false, "el RUT no va en los parámetros");
+  assert.deepEqual(cabecerasDePerfil(completo), { [CABECERA_RUT]: "76086428-5" });
+  assert.deepEqual(cabecerasDePerfil(perfilVacio()), {}, "sin RUT no se manda la cabecera");
 
-  const { perfil } = desdeParametros(q);
+  const { perfil } = desdeParametros(q, completo.rut);
   assert.deepEqual(perfil.palabras, completo.palabras);
   assert.deepEqual(perfil.rubros, completo.rubros);
   assert.equal(perfil.region, completo.region);
   assert.equal(perfil.montoMin, completo.montoMin);
   assert.equal(perfil.rut, completo.rut);
+
+  // Un `rut` metido a mano en la URL se ignora: no es por ahí.
+  const conRut = new URLSearchParams(q);
+  conRut.set("rut", "76086428-5");
+  assert.equal(desdeParametros(conRut).perfil.rut, null);
 });
 
 test("perfilVacioDeVerdad distingue el perfil sin llenar del que ya dice algo", () => {

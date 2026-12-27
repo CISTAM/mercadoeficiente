@@ -8,6 +8,8 @@ import { agregadosDeProducto, procesarMes, winRateDeProveedor } from "../lib/agr
 import { indiceColumnas } from "../lib/datosAbiertos.ts";
 import { mesesProcesados, obtenerArchivo, registrarArchivo, revisarMes } from "../lib/archivos.ts";
 import { buscar, obtenerLicitacion, opcionesFiltros } from "../lib/busqueda.ts";
+import { armarLista, CIERRES, FILTROS_POR_DEFECTO, opcionesDePerfil, type FiltrosLista } from "../lib/lista.ts";
+import { perfilVacio, type PerfilLocal } from "../lib/perfil.ts";
 import { cerrarDb, db, type Sql } from "../lib/db.ts";
 import { codigosDirectorio, listarOrganismos, listarRubros, obtenerOrganismo, obtenerRubro } from "../lib/directorio.ts";
 import { diaChile } from "../lib/fechas.ts";
@@ -318,5 +320,182 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
     assert.equal(precios[0].url, "https://www.mercadoeficiente.cl/producto/66666601");
     assert.equal(armarPanel("2-2-LE26", ficha, "https://www.mercadoeficiente.cl", precios).precios.length, 2);
     assert.deepEqual(armarPanel("2-2-LE26", ficha, "https://www.mercadoeficiente.cl").precios, []);
+  });
+
+  // ─── Mi lista de hoy (Fase 7, paso 3) ───
+  //
+  // Estado de la base al llegar acá: 1234-56-LE26 abierta (aseo, Biobío, ORG
+  // 7001, $11.900.000, ítem 76111501, cierra en 7 días), 2222-10-LP26 abierta
+  // (construcción, Valparaíso, 7002, $95.000.000, cierra en 14 días) y
+  // 3333-5-L126 cerrada (aseo, Biobío, 7003, $900.000).
+
+  const perfilDe = (cambios: Partial<PerfilLocal>): PerfilLocal => ({ ...perfilVacio(), ...cambios });
+  const lista = (perfil: PerfilLocal, cambios: Partial<FiltrosLista> = {}) =>
+    armarLista(sql, perfil, { ...FILTROS_POR_DEFECTO, ...cambios }, "https://www.mercadoeficiente.cl");
+
+  test("mi lista: cada parte del perfil suma sus puntos y el total se puede auditar", async () => {
+    const soloPalabra = await lista(perfilDe({ palabras: ["aseo"] }));
+    assert.deepEqual(soloPalabra.items.map((i) => i.codigo), ["1234-56-LE26"], "la cerrada no entra en 'abiertas'");
+    assert.equal(soloPalabra.items[0].calce, 45, "solo la parte de producto, que vale 45");
+    assert.deepEqual(soloPalabra.items[0].calzaron, ["aseo"]);
+
+    // Cada parte que se agrega al perfil suma lo suyo, y nada más.
+    const conRegion = await lista(perfilDe({ palabras: ["aseo"], region: "Región del Biobío" }));
+    assert.equal(conRegion.items[0].calce, 65, "45 de producto + 20 de territorio");
+
+    const conRubro = await lista(perfilDe({ palabras: ["aseo"], region: "Región del Biobío", rubros: ["76"] }));
+    assert.equal(conRubro.items[0].calce, 85, "+20 de rubro");
+
+    const todo = await lista(perfilDe({ palabras: ["aseo"], region: "Región del Biobío", rubros: ["76"], montoMin: 1000000 }));
+    assert.equal(todo.items[0].calce, 100, "+15 de monto: el calce perfecto llega a 100");
+    // El porqué de cada parte viaja con el ítem: la pantalla no inventa texto.
+    assert.deepEqual(todo.items[0].partes.map((p) => p.parte), ["producto", "rubro", "territorio", "monto", "exigencias"]);
+    assert.ok(todo.items[0].partes.every((p) => p.porque.length > 0));
+    assert.match(todo.items[0].partes[2].porque, /Biobío/);
+    assert.equal(todo.items[0].url, "https://www.mercadoeficiente.cl/licitacion/1234-56-LE26");
+  });
+
+  test("mi lista: solo el rubro, sin palabras, también arma la lista", async () => {
+    const porRubro = await lista(perfilDe({ rubros: ["72"] }));
+    assert.deepEqual(porRubro.items.map((i) => i.codigo), ["2222-10-LP26"]);
+    assert.equal(porRubro.items[0].calce, 20, "20 de rubro y nada más: no puso palabras");
+  });
+
+  test("mi lista: cada filtro reduce el conjunto", async () => {
+    const perfil = perfilDe({ palabras: ["aseo", "construccion"], region: "Región del Biobío" });
+
+    const todas = await lista(perfil, { estado: "todas" });
+    assert.deepEqual(todas.items.map((i) => i.codigo).sort(), ["1234-56-LE26", "2222-10-LP26", "3333-5-L126"]);
+    assert.equal(todas.total, 3);
+
+    const abiertas = await lista(perfil);
+    assert.equal(abiertas.coinciden, 2, "el estado deja fuera la cerrada");
+
+    const estaSemana = await lista(perfil, { cierre: "semana" });
+    assert.deepEqual(estaSemana.items.map((i) => i.codigo), ["1234-56-LE26"], "la que cierra en 14 días no es de esta semana");
+
+    const hoy = await lista(perfil, { cierre: "hoy" });
+    assert.equal(hoy.coinciden, 0, "ninguna cierra hoy");
+
+    // Con dos palabras y una sola que calza, el producto da 36 de 45; las de
+    // Biobío suman además los 20 del territorio y llegan a 56.
+    const exigente = await lista(perfil, { estado: "todas", minCalce: 50 });
+    assert.deepEqual(exigente.items.map((i) => i.codigo).sort(), ["1234-56-LE26", "3333-5-L126"]);
+    assert.equal(exigente.items[0].calce, 56);
+    assert.equal((await lista(perfil, { estado: "todas", minCalce: 90 })).coinciden, 0);
+
+    const conTexto = await lista(perfil, { estado: "todas", q: "sede social" });
+    assert.deepEqual(conTexto.items.map((i) => i.codigo), ["2222-10-LP26"]);
+  });
+
+  test("mi lista: una palabra de exclusión saca la compra y lo dice", async () => {
+    // "Obra menor con financiamiento FNDR" es la descripción de 2222-10-LP26.
+    const perfil = perfilDe({ palabras: ["aseo", "construccion"], excluir: ["obra"] });
+    const r = await lista(perfil, { estado: "todas" });
+    assert.equal(r.excluidas, 1);
+    assert.ok(!r.items.some((i) => i.codigo === "2222-10-LP26"), "la excluida no aparece en la lista");
+    assert.equal(r.total, 3, "el total sigue contando las candidatas de la consulta");
+  });
+
+  test("mi lista: el orden es el que se pidió", async () => {
+    const perfil = perfilDe({ palabras: ["aseo", "construccion"], region: "Región del Biobío" });
+    const porMonto = await lista(perfil, { estado: "todas", orden: "monto" });
+    assert.deepEqual(porMonto.items.map((i) => i.codigo), ["2222-10-LP26", "1234-56-LE26", "3333-5-L126"]);
+
+    const porCierre = await lista(perfil, { estado: "todas", orden: "cierre" });
+    assert.deepEqual(porCierre.items.map((i) => i.codigo), ["3333-5-L126", "1234-56-LE26", "2222-10-LP26"]);
+
+    const porCalce = await lista(perfil, { estado: "todas", orden: "calce" });
+    assert.deepEqual(porCalce.items.map((i) => i.calce), [56, 56, 36], "de mayor a menor, y el código desempata");
+    assert.deepEqual(porCalce.items.map((i) => i.codigo), ["1234-56-LE26", "3333-5-L126", "2222-10-LP26"]);
+  });
+
+  test("mi lista: pagina con el tope pedido y cuenta las facetas", async () => {
+    const perfil = perfilDe({ palabras: ["aseo", "construccion"] });
+    const pagina1 = await lista(perfil, { estado: "todas", orden: "monto", porPagina: 1 });
+    assert.equal(pagina1.items.length, 1);
+    assert.equal(pagina1.paginas, 3);
+    assert.equal(pagina1.coinciden, 3);
+    assert.deepEqual(pagina1.items.map((i) => i.codigo), ["2222-10-LP26"]);
+
+    const pagina3 = await lista(perfil, { estado: "todas", orden: "monto", porPagina: 1, pagina: 3 });
+    assert.deepEqual(pagina3.items.map((i) => i.codigo), ["3333-5-L126"]);
+
+    const vacia = await lista(perfil, { estado: "todas", porPagina: 1, pagina: 9 });
+    assert.deepEqual(vacia.items, [], "una página que no existe viene vacía, no falla");
+
+    const todo = await lista(perfil, { estado: "todas" });
+    assert.ok(todo.facetas.regiones.some((f) => f.valor === "Región del Biobío" && f.cantidad === 2));
+    assert.ok(todo.facetas.regiones.some((f) => f.valor === "Región de Valparaíso" && f.cantidad === 1));
+    assert.ok(todo.facetas.organismos.some((f) => f.valor === "7001" && f.etiqueta === "Municipalidad de Concepción"));
+    assert.ok(todo.facetas.rubros.some((f) => f.valor === "76" && f.cantidad === 1));
+    assert.equal(todo.facetas.cierre.find((f) => f.valor === "semana")?.cantidad, 2, "la cerrada y la de 7 días");
+    assert.equal(todo.facetas.calce.find((f) => f.valor === "1")?.cantidad, 3);
+
+    // Lo que promete la faceta tiene que ser lo que entrega el filtro: la
+    // cuenta y la consulta deben usar la misma regla de día de cierre. Antes
+    // no la usaban, y la faceta decía 27 donde el filtro daba 0.
+    for (const cierre of CIERRES) {
+      const prometido = todo.facetas.cierre.find((f) => f.valor === cierre)?.cantidad;
+      const entregado = (await lista(perfil, { estado: "todas", cierre })).coinciden;
+      assert.equal(entregado, prometido, `la faceta "${cierre}" promete ${prometido} y el filtro da ${entregado}`);
+    }
+  });
+
+  test("mi lista: el monto esperado y la competencia salen de la historia, y no se publican con menos de 5 ofertas", async () => {
+    const enc = ["CodigoExterno", "CodigoOrganismo", "CodigoProductoONU", "RutProveedor", "MontoUnitarioOferta", "Oferta seleccionada", "MontoLineaAdjudica", "MontoEstimado"];
+    const tabla = (n: number) => {
+      async function* filas() {
+        for (let i = 0; i < n; i++)
+          yield ["1234-56-LE26", "7001", "76111501", `1-${i}`, "500000", i === 0 ? "Si" : "No", i === 0 ? "6000000" : "", "11900000"];
+      }
+      return { columnas: enc, indice: indiceColumnas(enc), filas: filas() };
+    };
+    const perfil = perfilDe({ palabras: ["aseo"] });
+
+    // Antes de que haya historia, los dos números vienen nulos y se dice por qué.
+    const sinHistoria = await lista(perfil);
+    assert.equal(sinHistoria.items[0].montoEsperado, null);
+    assert.equal(sinHistoria.items[0].oferentesEsperados, null);
+
+    // Con 4 ofertas sigue sin publicarse: la regla de los 5 es la misma de /producto.
+    await procesarMes(sql, tabla(4), 2026, 6);
+    const pocas = await lista(perfil);
+    assert.equal(pocas.items[0].observaciones, 4);
+    assert.equal(pocas.items[0].montoEsperado, null, "4 ofertas no alcanzan para publicar");
+
+    // Con 6, sí. Cada mes se reemplaza entero, así que quedan 6 y no 10.
+    await procesarMes(sql, tabla(6), 2026, 6);
+    const conHistoria = await lista(perfil);
+    const item = conHistoria.items[0];
+    assert.equal(item.observaciones, 6);
+    assert.equal(item.montoEsperado, 6000000, "lo adjudicado dividido por las licitaciones del grupo");
+    assert.equal(item.oferentesEsperados, 6);
+    // conviene = calce × monto esperado ÷ oferentes esperados.
+    assert.equal(item.conviene, (45 / 100) * (6000000 / 6));
+
+    // Y con eso el orden "conviene" pone adelante la que tiene historia.
+    const porConviene = await lista(perfilDe({ palabras: ["aseo", "construccion"] }), { orden: "conviene" });
+    assert.deepEqual(porConviene.items.map((i) => i.codigo), ["1234-56-LE26", "2222-10-LP26"]);
+    // La que no tiene historia no se castiga con un cero: queda con el calce solo.
+    assert.equal(porConviene.items[1].montoEsperado, null);
+  });
+
+  test("mi lista: un perfil vacío no filtra nada y las opciones del formulario salen de la base", async () => {
+    const todo = await lista(perfilVacio(), { estado: "todas" });
+    assert.equal(todo.total, 3, "sin palabras ni rubros, la lista es todo lo que hay");
+    assert.ok(todo.items.every((i) => i.calce === 0), "y nada calza, porque el perfil no dice nada");
+
+    const { regiones, rubros } = await opcionesDePerfil(sql);
+    assert.ok(regiones.some((r) => r.valor === "Región del Biobío" && r.cantidad === 2));
+    assert.ok(rubros.some((r) => r.valor === "76" && r.etiqueta.startsWith("Servicios de limpieza")));
+  });
+
+  test("mi lista: texto con sintaxis rara no rompe la consulta", async () => {
+    const perfil = perfilDe({ palabras: ["'); drop table licitaciones; --", 'comillas "raras"'] });
+    const r = await lista(perfil, { estado: "todas", q: "'); drop table items; --" });
+    assert.equal(r.coinciden, 0);
+    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from licitaciones`;
+    assert.equal(n, 3, "las tablas siguen ahí");
   });
 });

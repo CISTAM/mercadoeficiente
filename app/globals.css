@@ -836,3 +836,133 @@ tbody tr:hover { background: var(--superficie-2); }
 }
 .pie p { margin: 6px auto; max-width: 70ch; }
 .pie a { color: var(--enlace); }
+
+/* ─── Mi lista de hoy ─── */
+
+.acciones-perfil {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+  align-items: flex-start;
+}
+.acciones-perfil .campo { width: 100%; }
+.acciones-perfil input[readonly] { color: var(--texto-suave); }
+
+.filtros-lista { margin-bottom: 18px; }
+
+.descartadas { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.descartadas input { accent-color: var(--primario); width: 16px; height: 16px; }
+
+.resultado-calce { padding-left: 18px; }
+/* La marca pinta el borde de contacto que ya trae .resultado. */
+.resultado-calce[data-marca="descartada"] { opacity: 0.6; }
+.resultado-calce[data-marca="ganada"]::before { background: var(--exito); opacity: 1; }
+.resultado-calce[data-marca="perdida"]::before { background: var(--peligro); opacity: 1; }
+.resultado-calce[data-marca="ofertada"]::before { background: var(--info); opacity: 1; }
+.resultado-calce[data-marca="siguiendo"]::before { background: var(--aviso); opacity: 1; }
+
+.fila-calce {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.fila-calce h3 { margin: 0; }
+
+.calce {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  background: var(--acento-suave);
+  color: var(--verde-800);
+  border: 1px solid var(--verde-200);
+  border-radius: var(--radio-pill);
+  padding: 3px 11px;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
+}
+.calce strong { font-size: 1rem; }
+
+.boton-porque {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin-top: 4px;
+  color: var(--enlace);
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+  text-decoration: underline;
+  /* Por encima del ::after que hace clicable toda la tarjeta. */
+  position: relative;
+  z-index: 1;
+}
+.boton-porque:hover { color: var(--primario-hover); }
+
+.partes {
+  position: relative;
+  z-index: 1;
+  margin-top: 10px;
+  padding: 12px 14px;
+  background: var(--superficie-2);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-sm);
+}
+.partes ul { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
+.partes li {
+  display: grid;
+  grid-template-columns: 110px 90px 1fr;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 0.89rem;
+}
+.parte-nombre { font-weight: 600; text-transform: capitalize; }
+.parte-puntos { color: var(--texto-suave); font-variant-numeric: tabular-nums; }
+.parte-porque { color: var(--texto-suave); }
+
+.marcas {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+.boton-marca {
+  background: var(--superficie);
+  border: 1px solid var(--borde-fuerte);
+  border-radius: var(--radio-pill);
+  padding: 4px 12px;
+  font: inherit;
+  font-size: 0.84rem;
+  color: var(--texto-suave);
+  cursor: pointer;
+}
+.boton-marca:hover { border-color: var(--primario); color: var(--texto); }
+.boton-marca[aria-pressed="true"] {
+  background: var(--primario);
+  border-color: var(--primario);
+  color: var(--primario-texto);
+}
+
+.nota-marca { position: relative; z-index: 1; margin-top: 12px; }
+
+@media (max-width: 640px) {
+  .partes li { grid-template-columns: 1fr; gap: 2px; }
+}
+
+/* El formulario del perfil va en dos columnas parejas, no en la rejilla que se
+   autoajusta del buscador: ahí los dos selectores de varios son mucho más altos
+   que el resto y dejan un hueco al lado. Arriba, para que cada campo empiece
+   donde empieza su etiqueta. */
+.perfil-campos {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.perfil-campos select[multiple] { padding: 6px 8px; }
+.perfil-campos select[multiple] option { padding: 2px 4px; }
+
+@media (max-width: 620px) {
+  .perfil-campos { grid-template-columns: 1fr; }
+}

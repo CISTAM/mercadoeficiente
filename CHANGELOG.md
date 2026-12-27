@@ -4,6 +4,25 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.14.0] - 2026-12-27
+
+### Added
+
+- `GET /api/lista` (Fase 7, paso 3): la consulta que cruza el perfil local con las compras abiertas y devuelve los ítems con su calce, las facetas contadas y el historial del proveedor. Es la réplica sin cuenta de `GET /api/v1/company/opportunities` de oferente.cl. Filtros: las palabras y los rubros del perfil, texto libre, cierre (hoy, mañana o esta semana), estado, calce mínimo y paginación con tope de 200 por página. Órdenes: calce, conviene, cierre, monto y competencia. Un valor que no existe —`orden=precio`— responde **422 diciendo qué parámetro es y qué se esperaba**, no un 500 ni un silencio; un nombre de parámetro que no conocemos se ignora, porque una URL compartida arrastra `utm_source` y eso no es culpa de nadie.
+- `/mi-lista` (Fase 7, paso 4): la pantalla. El perfil se guarda al salir de cada campo, sin botón de guardar, y la lista se vuelve a pedir sola. Cada compra muestra su calce de 0 a 100 y se puede abrir para ver qué sumó y qué restó, parte por parte y con su porqué en palabras. Las cinco marcas de oferente (siguiendo, descartada, ofertada, ganada, perdida) y una nota por compra viven en el navegador: al servidor no se le mandan. La página explica abajo cómo se calcula el calce, qué es exactamente "las que más convienen" y qué se guarda y qué no.
+- `lib/lista.ts`: la consulta, las facetas y las reglas de texto que detectan exigencias (visita a terreno, muestras, experiencia previa) en el nombre y la descripción. Los patrones son conservadores a propósito: preferimos no descontar a descontar por una palabra suelta. El monto esperado y la competencia esperada salen de lo que ese organismo adjudicó en esos productos y, como en `/producto`, no se publican con menos de 5 ofertas detrás.
+- `tests/lista.test.ts` (10 pruebas) y 9 pruebas nuevas contra Postgres en `tests/db.test.ts`: cada parte del perfil suma lo suyo y el calce perfecto llega a 100, cada filtro reduce el conjunto, el orden es el pedido, la paginación respeta su tope, una palabra de exclusión saca la compra y lo dice, el monto esperado no se publica sin respaldo, y el texto con sintaxis rara no rompe la consulta. Quedan 90 pruebas en total.
+
+### Changed
+
+- **El RUT ya no viaja en ninguna URL.** El plan decía recortarlo en un middleware antes de registrarlo, y no alcanza: la plataforma anota la ruta completa con su cadena de consulta antes de que corra código nuestro. Ahora va en la cabecera `X-Rut-Proveedor`, y `aEnlace()` tampoco lo incluye, así que el enlace para compartir dice qué vendes y no quién eres. Un `rut` escrito a mano en la URL se ignora y se avisa. Para llevarse el RUT a otro equipo quedará la exportación a JSON del paso 5.
+- "Mi lista" entra en la navegación del sitio y en el sitemap.
+
+### Fixed
+
+- La lista no dice "suele adjudicar $0" cuando la suma de lo adjudicado da cero: eso no significa que el organismo adjudicara cero pesos, significa que no lo sabemos, y entonces se calla y explica por qué. Lo mismo con el historial de un RUT que no aparece en los meses cargados, que antes se habría mostrado como "ofertaste 0 y ganaste 0".
+- Vuelve la entrada 5.12.3, que se perdió al resolver el conflicto de `CHANGELOG.md` cuando se mezcló `main` en la rama de 5.13.0. El arreglo de las órdenes de compra está en `main` desde entonces, pero se había quedado sin registro.
+
 ## [5.13.0] - 2026-12-27
 
 ### Added
@@ -16,6 +35,17 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 
 - `PLAN.md`: los pasos 1 y 2 de la Fase 7 quedan marcados como hechos, con lo que se decidió al escribirlos.
 - `PLAN.md`, puesta en marcha: dos correcciones que salieron de operar de verdad. La conexión directa de Supabase **no sirve** para GitHub Actions, porque resuelve solo a IPv6 y los runners son IPv4; el secreto va con el pooler en modo sesión. Y queda anotado junto a la variable de Vercel que el pooler de transacciones cuelga las consultas que comparten conexión, que es lo que arregló 5.12.2.
+
+## [5.12.3] - 2026-12-27
+
+### Fixed
+
+- Las órdenes de compra no entraban nunca: `agregados_ordenes` y `dias_ordenes` llevaban nueve meses de carga histórica en cero. `resolverColumnas` fallaba por una sola columna, la del organismo, y como el flujo captura el error por mes y sigue, la corrida terminaba "bien" sin cargar nada. En el encabezado real del CSV (79 columnas, leído en CI) esa columna se llama `CodigoOrganismoPublico`, que además es el nivel correcto: el organismo comprador, no la unidad de compra que va dentro. Con eso, Compra Ágil y los precios pagados de la Fase 6 quedan desbloqueados.
+- El error de columnas de ambos CSV (licitaciones y órdenes) nombra ahora el encabezado recibido. Sin eso, cada columna que ChileCompra renombre obliga a una corrida de CI a ciegas para averiguar cómo se llama ahora, que es exactamente lo que costó encontrar esta.
+
+### Changed
+
+- `lib/agregadosOrdenes.ts`: queda escrito qué columnas están verificadas contra un encabezado real y cuál no (el formato de las dos fechas).
 
 ## [5.12.2] - 2026-12-27
 
@@ -217,7 +247,9 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
-[5.13.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.12.2...v5.13.0
+[5.14.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.13.0...v5.14.0
+[5.13.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.12.3...v5.13.0
+[5.12.3]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.12.2...v5.12.3
 [5.12.2]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.12.1...v5.12.2
 [5.12.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.12.0...v5.12.1
 [5.12.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.11.0...v5.12.0
