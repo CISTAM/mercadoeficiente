@@ -40,7 +40,14 @@ export function resolverColumnas(indice: Record<string, number>): Resueltas {
     r[k] = COLUMNAS[k].find((c) => c in indice) ?? null;
   }
   const faltan = OBLIGATORIAS.filter((k) => r[k] === null).map((k) => `${k} (${COLUMNAS[k].join(" | ")})`);
-  if (faltan.length) throw new Error(`Faltan columnas en el CSV de órdenes de compra: ${faltan.join(", ")}`);
+  if (faltan.length) {
+    // El encabezado real va en el mensaje: sin él, cada nombre nuevo de columna
+    // obliga a una corrida de CI a ciegas para averiguar cómo se llama ahora.
+    const hay = Object.keys(indice).join(", ");
+    throw new Error(
+      `Faltan columnas en el CSV de órdenes de compra: ${faltan.join(", ")}. El CSV trae: ${hay}`,
+    );
+  }
   return r;
 }
 

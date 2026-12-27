@@ -154,6 +154,8 @@ test("cuantil: interpolación lineal, a mano", () => {
 
 test("resolverColumnas: falla con mensaje claro si falta una obligatoria", () => {
   assert.throws(() => resolverColumnas(indiceColumnas(["Foo"])), /Faltan columnas/);
+  // El mensaje nombra el encabezado real, para no diagnosticar a ciegas.
+  assert.throws(() => resolverColumnas(indiceColumnas(["Foo", "Bar"])), /El CSV trae: Foo, Bar/);
 });
 
 test("agregarMes: medianas, cuartiles, proveedores, % adjudicado y win rate cuadran a mano", async () => {
