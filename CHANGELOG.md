@@ -9,6 +9,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 ### Fixed
 
 - **La carga histórica programada iba a llenar la base y dejarla en solo lectura.** Su rango por defecto era `2022-1`, o sea 45 meses hacia atrás, pero eso ya no cabe. Medido en producción con los nueve meses de 2026-4 a 2026-12 cargados: la base ocupa **442 MB de los 500** del plan gratis de Supabase, así que quedan 58 MB, y **cada mes nuevo pesa unos 44 MB** sumando sus cuatro tablas (`compras_ganadas` ~16 MB, `agregados_ordenes` ~17 MB, `ofertas` ~8,5 MB, `agregados_licitaciones` ~3 MB). Cabe **un** mes más, no cuarenta y cinco. El valor por defecto pasa a `2026-4` y el porqué queda escrito en el propio workflow, con los números, para que nadie lo baje sin liberar espacio antes.
+- **En la tabla de Compras Ágiles el organismo salía como "Organismo 115302"** mientras la de licitaciones, justo debajo, decía "I MUNICIPALIDAD DE PAPUDO". La consulta de nombres recibía los códigos del historial y de la lista de organismos, pero no los de las compras ágiles. Visto en producción, no en las pruebas.
 - **La corrida del 2026-12-28 17:15 UTC se canceló** por lo anterior. Es idempotente y reanudable, así que no se perdió nada de lo cargado.
 
 ### Changed
