@@ -4,6 +4,24 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.23.0] - 2026-12-28
+
+### Fixed
+
+- **La extensión no funcionaba en ninguna ficha: pedía permiso para un dominio que redirige.** `host_permissions` y la URL del service worker eran `https://www.mercadoeficiente.cl`, pero el sitio responde **307 hacia el apex** (verificado con curl contra producción), y un `fetch` que sigue un redirect a un host fuera de `host_permissions` falla sin pintar nada. Ahora la petición va directo a `https://mercadoeficiente.cl` y el manifiesto declara los dos hosts. Una prueba fija la URL para que no vuelva.
+- **La extensión no detectaba las licitaciones cuyo tipo lleva un dígito** (`3540-93-L126`, `750-1-L124`). El patrón de búsqueda del script de contenido exigía exactamente dos dígitos tras las letras, pero el tipo puede ser `L1`, `B2` o `H2` y el sufijo queda en tres cifras. El servidor sí aceptaba esos códigos, así que la extensión simplemente no pintaba nada en esas fichas. Una prueba compara ahora el patrón del archivo real de la extensión contra `PATRON_CODIGO`.
+- **Toda ficha de Compra Ágil devolvía 502.** `obtenerFicha` consulta la API de **licitaciones**, que no conoce los códigos `-COT`, así que `/api/panel/2407-799-COT26` respondía "No se pudo consultar Mercado Público" aunque esa compra estuviera guardada desde hacía días. El endpoint ahora reconoce el código y lo resuelve desde `compras_agiles`.
+- **El monto de una compra ágil salía como texto en el JSON del panel.** Postgres devuelve `numeric` como string y el tipo prometía `number | null`: el panel recibía `"6000000"`. Se convierte al leer, que es donde el tipo se compromete.
+
+### Added
+
+- **`obtenerCompraAgil`** (`lib/compraAgil.ts`) y **`panelDeCompraAgil`** (`lib/panel.ts`): el panel de una compra ágil, con lo que la distingue de una licitación. El monto es el **disponible** que publica el organismo, un tope y no un estimado, así que se rotula distinto y **no se le desglosa IVA**, porque la fuente no declara si lo incluye. Muestra además las ofertas recibidas, que las licitaciones no publican hasta cerrar.
+- **El bloque "¿A qué precio se adjudica?" y "¿Cómo compra este organismo?" dentro de Mercado Público** (`competenciaDePanel`). Es el mismo de la ficha del sitio, con los mismos números: verificado contra `3540-93-L126`, donde panel y página dan $997.576 a $3.676.384, "gana la más barata 52 %" contra el 47 % del mercado, 77 % del presupuesto, 16 % sin adjudicar y 3,6 oferentes. Incluye el aviso cuando el rango es demasiado ancho para servir.
+
+### Changed
+
+- **Extensión 0.2.0.** Sigue sin pedir permisos sobre el portal ni permisos extra, sin `innerHTML` y con el panel en un `shadow DOM` cerrado; una prueba lo comprueba sobre el manifiesto real.
+
 ## [5.22.0] - 2026-12-27
 
 ### Added
@@ -405,6 +423,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.23.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.22.0...v5.23.0
 [5.22.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.21.0...v5.22.0
 [5.21.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.20.0...v5.21.0
 [5.20.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.19.0...v5.20.0
