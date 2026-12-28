@@ -455,6 +455,52 @@ test("agregarMes: una oferta sin organismo ni producto conserva su presupuesto",
   assert.equal(r.productos.length, 0);
 });
 
+const ENCABEZADO_CON_ORGANISMO = [...ENCABEZADO, "NombreOrganismo"];
+
+async function tablaConOrganismo(filas: string[][]) {
+  async function* gen() {
+    yield* filas;
+  }
+  return { columnas: ENCABEZADO_CON_ORGANISMO, indice: indiceColumnas(ENCABEZADO_CON_ORGANISMO), filas: gen() };
+}
+
+test("agregarMes: guarda el nombre de cada organismo una sola vez", async () => {
+  // Es la única fuente del nombre para los ~1.100 organismos del histórico: la
+  // tabla `licitaciones` solo tiene los que se consultaron por la API.
+  const r = await agregarMes(
+    await tablaConOrganismo([
+      ["20-1-LE26", "ORG-A", "44121500", "11.111.111-1", "100", "Seleccionada", "100", "1000", "Municipalidad de Pirque"],
+      ["20-1-LE26", "ORG-A", "44121501", "22.222.222-2", "200", "No Seleccionada", "", "1000", "Municipalidad de Pirque"],
+      ["20-2-LE26", "ORG-B", "44121500", "11.111.111-1", "300", "No Seleccionada", "", "1000", "Hospital de Talca"],
+    ]),
+  );
+  assert.deepEqual(
+    r.organismos.sort((a, b) => a.codigo.localeCompare(b.codigo)),
+    [
+      { codigo: "ORG-A", nombre: "Municipalidad de Pirque" },
+      { codigo: "ORG-B", nombre: "Hospital de Talca" },
+    ].sort((a, b) => a.codigo.localeCompare(b.codigo)),
+  );
+});
+
+test("agregarMes: el nombre del organismo se toma aunque la línea no tenga oferente", async () => {
+  // Una línea sin postulantes no genera oferta, pero sí dice cómo se llama el
+  // organismo. La lectura va antes del `continue` justo por esto.
+  const r = await agregarMes(
+    await tablaConOrganismo([["21-1-LE26", "ORG-C", "44121500", "", "", "No Seleccionada", "", "1000", "Servicio de Salud Ñuble"]]),
+  );
+  assert.equal(r.ofertas.length, 0);
+  assert.deepEqual(r.organismos, [{ codigo: "ORG-C", nombre: "Servicio de Salud Ñuble" }]);
+});
+
+test("agregarMes: sin la columna del nombre del organismo no se cae", async () => {
+  const r = await agregarMes(
+    await tablaDe([["22-1-LE26", "ORG-D", "44121500", "33.333.333-3", "400", "Seleccionada", "400", "1000"]]),
+  );
+  assert.equal(r.organismos.length, 0);
+  assert.equal(r.ofertas.length, 1);
+});
+
 const ENCABEZADO_CON_NOMBRE = [...ENCABEZADO, "NombreProveedor"];
 
 async function tablaConNombre(filas: string[][]) {

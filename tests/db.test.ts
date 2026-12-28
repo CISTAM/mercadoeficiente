@@ -15,7 +15,7 @@ import { obtenerFicha } from "../lib/ficha.ts";
 import { armarLista, CIERRES, FILTROS_POR_DEFECTO, opcionesDePerfil, type FiltrosLista } from "../lib/lista.ts";
 import { perfilVacio, type PerfilLocal } from "../lib/perfil.ts";
 import { cerrarDb, db, type Sql } from "../lib/db.ts";
-import { codigosDirectorio, listarOrganismos, listarRubros, obtenerOrganismo, obtenerRubro } from "../lib/directorio.ts";
+import { codigosDirectorio, listarOrganismos, listarRubros, nombresDeOrganismos, obtenerOrganismo, obtenerRubro } from "../lib/directorio.ts";
 import { diaChile } from "../lib/fechas.ts";
 import { consultasUsadasHoy, ejecutarIngesta } from "../lib/ingesta.ts";
 import { ejecutarIngestaCompraAgil } from "../lib/ingestaCompraAgil.ts";
@@ -34,7 +34,7 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
     sql = db();
     await sql.unsafe("drop schema public cascade; create schema public;");
     const aplicadas = await migrar(sql);
-    assert.deepEqual(aplicadas, ["001_inicial.sql", "002_archivos_procesados.sql", "003_agregados_licitaciones.sql", "004_presupuesto_licitaciones.sql", "005_agregados_ordenes.sql", "006_compras_agiles.sql", "007_ofertas.sql", "008_presupuesto_en_ofertas.sql"]);
+    assert.deepEqual(aplicadas, ["001_inicial.sql", "002_archivos_procesados.sql", "003_agregados_licitaciones.sql", "004_presupuesto_licitaciones.sql", "005_agregados_ordenes.sql", "006_compras_agiles.sql", "007_ofertas.sql", "008_presupuesto_en_ofertas.sql", "009_organismos.sql"]);
     assert.deepEqual(await migrar(sql), [], "migrar dos veces no reaplica");
   });
 
@@ -1243,6 +1243,55 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
       // D-4 se adjudicó por muy debajo del presupuesto; A-1 por dos tercios.
       const d = filas.find((f) => f.codigo_licitacion === "D-4-LE26")!;
       assert.equal(Number(d.adjudicado) / Number(d.presupuesto), 1000000 / 9000000);
+    });
+  });
+
+  describe("el nombre de cada organismo", () => {
+    // Los organismos del histórico NO están en `licitaciones`: esa tabla solo
+    // guarda lo que se consultó por la API. Medido en producción: 1.083
+    // organismos en `ofertas` y seis en `licitaciones`.
+    const ENC3 = ["CodigoExterno", "CodigoOrganismo", "CodigoProductoONU", "RutProveedor", "MontoUnitarioOferta", "Oferta seleccionada", "MontoLineaAdjudica", "MontoEstimado", "NombreOrganismo"];
+    const FILAS3 = [
+      ["N-1-LE26", "ORG-NOM-1", "44121500", "44.444.444-4", "100", "Seleccionada", "100", "1000", "Municipalidad de Pirque"],
+      ["N-2-LE26", "ORG-NOM-2", "44121500", "44.444.444-4", "200", "No Seleccionada", "", "1000", "Hospital de Talca"],
+    ];
+
+    before(async () => {
+      async function* gen() {
+        yield* FILAS3;
+      }
+      await procesarMes(sql, { columnas: ENC3, indice: indiceColumnas(ENC3), filas: gen() }, 2025, 7, '"organismos"');
+    });
+
+    test("procesarMes llena la tabla organismos desde el CSV", async () => {
+      const filas = await sql`select codigo, nombre from organismos where codigo like 'ORG-NOM-%' order by codigo`;
+      assert.deepEqual(
+        filas.map((f) => ({ codigo: f.codigo, nombre: f.nombre })),
+        [
+          { codigo: "ORG-NOM-1", nombre: "Municipalidad de Pirque" },
+          { codigo: "ORG-NOM-2", nombre: "Hospital de Talca" },
+        ],
+      );
+    });
+
+    test("nombresDeOrganismos resuelve varios códigos en una consulta", async () => {
+      const m = await nombresDeOrganismos(sql, ["ORG-NOM-1", "ORG-NOM-2"]);
+      assert.equal(m.get("ORG-NOM-1"), "Municipalidad de Pirque");
+      assert.equal(m.get("ORG-NOM-2"), "Hospital de Talca");
+    });
+
+    test("un código sin nombre no aparece en el mapa, y no es un error", async () => {
+      // La interfaz muestra el código pelado en ese caso, no se cae.
+      const m = await nombresDeOrganismos(sql, ["ORG-NOM-1", "ORG-QUE-NO-EXISTE"]);
+      assert.equal(m.size, 1);
+      assert.equal(m.has("ORG-QUE-NO-EXISTE"), false);
+    });
+
+    test("sin códigos no consulta nada y devuelve un mapa vacío", async () => {
+      // Un `in` con lista vacía es un error de sintaxis en Postgres, no una
+      // lista vacía: sin la guarda, esta llamada tiraría una excepción.
+      assert.equal((await nombresDeOrganismos(sql, [])).size, 0);
+      assert.equal((await nombresDeOrganismos(sql, ["", ""])).size, 0);
     });
   });
 
