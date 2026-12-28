@@ -19,10 +19,13 @@ import { formatearMonto } from "@/lib/montos";
 import { normalizarRut } from "@/lib/perfil";
 import {
   competidoresDeProveedor,
+  comprasAgilesGanadas,
   historialDeProveedor,
   organismosDeProveedor,
+  resumenCompraAgil,
   resumenDeProveedor,
   type Competidor,
+  type CompraAgilGanada,
   type LicitacionDelProveedor,
   type OrganismoDelProveedor,
   type ResumenProveedor,
@@ -39,6 +42,8 @@ type Datos = {
   organismos: OrganismoDelProveedor[];
   nombres: Map<string, string>;
   mercado: number | null;
+  agiles: CompraAgilGanada[];
+  resumenAgil: { ganadas: number; monto: number };
 };
 
 async function rutDe(props: Props): Promise<string | null> {
@@ -52,7 +57,22 @@ async function datos(rut: string): Promise<Datos | null> {
     const sql = db();
     // Una tras otra, nunca con Promise.all: ver `db()` en lib/db.ts.
     const resumen = await resumenDeProveedor(sql, rut);
-    if (resumen.ofertadas === 0) return null;
+    // Las Compras Ágiles ganadas van en su propia tabla y no en `ofertas`: un
+    // proveedor puede no haber ofertado NUNCA a una licitación y aun así tener
+    // ventas al Estado. Si se pidiera `ofertadas > 0` para mostrar la ficha, esa
+    // gente vería un 404 teniendo historial.
+    let agiles: CompraAgilGanada[] = [];
+    let resumenAgil = { ganadas: 0, monto: 0 };
+    try {
+      resumenAgil = await resumenCompraAgil(sql, rut);
+      if (resumenAgil.ganadas > 0) agiles = await comprasAgilesGanadas(sql, rut);
+    } catch (error) {
+      // En su propio try: con la migración 010 sin aplicar, la tabla no existe
+      // y eso no puede tumbar la ficha. Es el mismo error que ya costó un 404
+      // con `organismos`.
+      console.error("Error leyendo las compras ágiles:", error instanceof Error ? error.message : error);
+    }
+    if (resumen.ofertadas === 0 && resumenAgil.ganadas === 0) return null;
     const historial = await historialDeProveedor(sql, rut);
     const competidores = await competidoresDeProveedor(sql, rut);
     const organismos = await organismosDeProveedor(sql, rut);
@@ -78,7 +98,7 @@ async function datos(rut: string): Promise<Datos | null> {
     } catch (error) {
       console.error("Error midiendo el mercado:", error instanceof Error ? error.message : error);
     }
-    return { resumen, historial, competidores, organismos, nombres, mercado };
+    return { resumen, historial, competidores, organismos, nombres, mercado, agiles, resumenAgil };
   } catch (error) {
     console.error("Error leyendo el proveedor:", error instanceof Error ? error.message : error);
     return null;
@@ -102,7 +122,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   const n = titulo(d.resumen);
   return {
     title: `${n}: qué licitó y qué ganó`,
-    description: `${n} (${rut}) ofertó en ${d.resumen.ofertadas} licitaciones de Mercado Público y ganó ${d.resumen.ganadas}. Contra quién perdió y a qué precio.`,
+    description: `${n} (${rut}) ofertó en ${d.resumen.ofertadas} licitaciones de Mercado Público y ganó ${d.resumen.ganadas}${d.resumenAgil.ganadas > 0 ? `, más ${d.resumenAgil.ganadas} Compras Ágiles` : ""}. Contra quién perdió y a qué precio.`,
     alternates: { canonical: `/proveedor/${rut}` },
   };
 }
@@ -112,7 +132,7 @@ export default async function PaginaProveedor(props: Props) {
   if (!rut) notFound();
   const d = await datos(rut);
   if (!d) notFound();
-  const { resumen: r, historial, competidores, organismos, nombres, mercado } = d;
+  const { resumen: r, historial, competidores, organismos, nombres, mercado, agiles, resumenAgil } = d;
   const nombreOrganismo = (codigo: string) => nombres.get(codigo) ?? `Organismo ${codigo}`;
   const perdidas = r.ofertadas - r.ganadas;
 
@@ -124,8 +144,11 @@ export default async function PaginaProveedor(props: Props) {
       <h1>{titulo(r)}</h1>
       <p className="meta meta-ficha">
         <span>RUT {r.rut}</span>
-        <span className="etiqueta">{r.ofertadas.toLocaleString("es-CL")} ofertas</span>
-        <span>{r.ganadas.toLocaleString("es-CL")} ganadas</span>
+        <span className="etiqueta">{r.ofertadas.toLocaleString("es-CL")} ofertas a licitaciones</span>
+        <span>{r.ganadas.toLocaleString("es-CL")} licitaciones ganadas</span>
+        {resumenAgil.ganadas > 0 && (
+          <span>{resumenAgil.ganadas.toLocaleString("es-CL")} Compras Ágiles ganadas</span>
+        )}
       </p>
 
       <section className="tarjeta">
@@ -133,17 +156,27 @@ export default async function PaginaProveedor(props: Props) {
         <dl className="datos">
           <dt>Licitaciones en que ofertó</dt>
           <dd>{r.ofertadas.toLocaleString("es-CL")}</dd>
-          <dt>Ganadas</dt>
+          <dt>Licitaciones ganadas</dt>
           <dd>
             {r.ganadas.toLocaleString("es-CL")}
             {r.tasa !== null && <> ({Math.round(r.tasa * 100)} %)</>}
           </dd>
-          <dt>Adjudicado</dt>
+          <dt>Adjudicado en licitaciones</dt>
           <dd>{formatearMonto(r.adjudicado)}</dd>
+          {resumenAgil.ganadas > 0 && (
+            <>
+              <dt>Compras Ágiles ganadas</dt>
+              <dd>{resumenAgil.ganadas.toLocaleString("es-CL")}</dd>
+              <dt>Vendido por Compra Ágil</dt>
+              <dd>{formatearMonto(resumenAgil.monto)}</dd>
+            </>
+          )}
         </dl>
         <p className="nota compacto">
-          Cuenta las licitaciones cargadas en esta plataforma, no toda la historia del proveedor. El adjudicado es lo
-          que informó ChileCompra en las líneas que ganó.
+          Cuenta lo cargado en esta plataforma, no toda la historia del proveedor. Son dos caminos distintos para
+          venderle al Estado y van por separado: una licitación se gana compitiendo con ofertas que se pueden comparar,
+          y en una Compra Ágil la fuente solo publica la orden del que ganó. El monto vendido no suma las órdenes
+          canceladas.
         </p>
       </section>
 
@@ -248,6 +281,58 @@ export default async function PaginaProveedor(props: Props) {
         </section>
       )}
 
+      {agiles.length > 0 && (
+        <section className="seccion-aparte" aria-labelledby="titulo-agiles">
+          <h2 id="titulo-agiles">Compras Ágiles que ganó</h2>
+          <div className="tabla-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Orden de compra</th>
+                  <th scope="col">Mes</th>
+                  <th scope="col">Organismo</th>
+                  <th scope="col">Qué</th>
+                  <th scope="col">Monto</th>
+                  <th scope="col">Estado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {agiles.map((c) => (
+                  <tr key={c.codigoOrden}>
+                    <td>
+                      {c.codigoOrden}
+                      {c.cotizacion && <div className="nota">Cotización {c.cotizacion}</div>}
+                    </td>
+                    <td>
+                      {String(c.mes).padStart(2, "0")}/{c.anio}
+                    </td>
+                    <td>
+                      {c.organismo ? (
+                        <Link href={`/organismo/${encodeURIComponent(c.organismo)}`}>{nombreOrganismo(c.organismo)}</Link>
+                      ) : (
+                        "Sin informar"
+                      )}
+                    </td>
+                    <td>{c.nombre ?? "Sin nombre"}</td>
+                    <td>
+                      {formatearMonto(c.monto)}
+                      {c.aproximado && <div className="nota">aproximado</div>}
+                    </td>
+                    <td>{c.estado ?? "Sin informar"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="nota compacto">
+            Acá no hay con quién comparar el precio: en una Compra Ágil la fuente publica la orden del que ganó, no las
+            cotizaciones que perdieron. El monto es el total de la orden, con cantidades incluidas, a diferencia de las
+            licitaciones de más abajo, donde la fuente solo entrega precios por unidad.
+          </p>
+        </section>
+      )}
+
+      {historial.length > 0 && (
       <section className="seccion-aparte" aria-labelledby="titulo-historial">
         <h2 id="titulo-historial">Licitación por licitación</h2>
         <div className="tabla-scroll">
@@ -320,6 +405,7 @@ export default async function PaginaProveedor(props: Props) {
           &quot;quién ganó&quot; se muestra el de menor monto, que es el rival más directo.
         </p>
       </section>
+      )}
 
       <p className="nota seccion-aparte">
         Fuente: Datos Abiertos de la Dirección ChileCompra. El RUT de quien oferta es público: va en el acta de apertura

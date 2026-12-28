@@ -9,7 +9,8 @@ import { indiceColumnas } from "../lib/datosAbiertos.ts";
 import { mesesProcesados, obtenerArchivo, registrarArchivo, revisarMes } from "../lib/archivos.ts";
 import { cargarHistorico } from "../lib/cargaHistorica.ts";
 import { comoCompra, ganaElMasBaratoEnElMercado, rangoDeAdjudicacion } from "../lib/competencia.ts";
-import { competidoresDeProveedor, historialDeProveedor, organismosDeProveedor, resumenDeProveedor } from "../lib/proveedor.ts";
+import { competidoresDeProveedor, comprasAgilesGanadas, historialDeProveedor, organismosDeProveedor, resumenCompraAgil, resumenDeProveedor } from "../lib/proveedor.ts";
+import { procesarMesOrdenes } from "../lib/agregadosOrdenes.ts";
 import { buscar, obtenerLicitacion, opcionesFiltros } from "../lib/busqueda.ts";
 import { obtenerFicha } from "../lib/ficha.ts";
 import { armarLista, CIERRES, FILTROS_POR_DEFECTO, opcionesDePerfil, type FiltrosLista } from "../lib/lista.ts";
@@ -36,7 +37,7 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
     sql = db();
     await sql.unsafe("drop schema public cascade; create schema public;");
     const aplicadas = await migrar(sql);
-    assert.deepEqual(aplicadas, ["001_inicial.sql", "002_archivos_procesados.sql", "003_agregados_licitaciones.sql", "004_presupuesto_licitaciones.sql", "005_agregados_ordenes.sql", "006_compras_agiles.sql", "007_ofertas.sql", "008_presupuesto_en_ofertas.sql", "009_organismos.sql"]);
+    assert.deepEqual(aplicadas, ["001_inicial.sql", "002_archivos_procesados.sql", "003_agregados_licitaciones.sql", "004_presupuesto_licitaciones.sql", "005_agregados_ordenes.sql", "006_compras_agiles.sql", "007_ofertas.sql", "008_presupuesto_en_ofertas.sql", "009_organismos.sql", "010_compras_ganadas.sql"]);
     assert.deepEqual(await migrar(sql), [], "migrar dos veces no reaplica");
   });
 
@@ -1288,6 +1289,91 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
       // D-4 se adjudicó por muy debajo del presupuesto; A-1 por dos tercios.
       const d = filas.find((f) => f.codigo_licitacion === "D-4-LE26")!;
       assert.equal(Number(d.adjudicado) / Number(d.presupuesto), 1000000 / 9000000);
+    });
+  });
+
+  describe("las Compras Ágiles que ganó", () => {
+    // Una Compra Ágil ganada NO está en `ofertas`: esa tabla sale del CSV de
+    // licitaciones. Antes de esto, un proveedor que había ganado una veía "0
+    // ganadas" en su ficha, que es falso aunque cada número por separado fuera
+    // cierto. Caso real que lo destapó: GEOPOLIS en Papudo, mayo de 2026.
+    const ENC_OC = [
+      "Codigo",
+      "CodigoOrganismoPublico",
+      "codigoProductoONU",
+      "RutSucursal",
+      "precioNeto",
+      "totalLineaNeto",
+      "EsCompraAgil",
+      "FechaEnvio",
+      "FechaAceptacion",
+      "Nombre",
+      "MontoTotalOC_PesosChilenos",
+      "TipoMonedaOC",
+      "Estado",
+    ];
+    const FILAS_OC = [
+      // La ganada, con su cotización dentro del nombre.
+      ["7-1-AG26", "ORG-AGIL", "80111715", "78.307.503-2", "5000000", "5000000", "Si",
+       "2026-05-26T10:00:00", "2026-06-11T10:00:00", "Servicio compra ágil: 7-9-COT26", "5000000", "CLP", "Aceptada"],
+      // Otra del mismo proveedor, cancelada: cuenta como ganada pero no suma plata.
+      ["7-2-AG26", "ORG-AGIL", "80111715", "78.307.503-2", "900000", "900000", "Si",
+       "2026-05-20T10:00:00", "2026-05-22T10:00:00", "Otra compra", "900000", "CLP", "Cancelada"],
+      // De otro proveedor: no debe aparecer en el historial del primero.
+      ["7-3-AG26", "ORG-AGIL", "80111715", "44.444.444-4", "100000", "100000", "Si",
+       "2026-05-21T10:00:00", "2026-05-23T10:00:00", "De otro", "100000", "CLP", "Aceptada"],
+      // Orden de licitación: no entra, ya está cubierta por `ofertas`.
+      ["7-4-OC26", "ORG-AGIL", "80111715", "78.307.503-2", "7000000", "7000000", "No",
+       "2026-05-21T10:00:00", "2026-05-23T10:00:00", "De licitación", "7000000", "CLP", "Aceptada"],
+    ];
+
+    before(async () => {
+      async function* gen() {
+        yield* FILAS_OC;
+      }
+      await procesarMesOrdenes(sql, { columnas: ENC_OC, indice: indiceColumnas(ENC_OC), filas: gen() }, 2026, 5, '"ganadas"');
+    });
+
+    test("guarda una fila por orden ágil, con el RUT de RutSucursal", async () => {
+      const g = await comprasAgilesGanadas(sql, "78.307.503-2");
+      assert.deepEqual(g.map((x) => x.codigoOrden).sort(), ["7-1-AG26", "7-2-AG26"]);
+      const papudo = g.find((x) => x.codigoOrden === "7-1-AG26")!;
+      assert.equal(papudo.monto, 5000000);
+      assert.equal(typeof papudo.monto, "number", "`numeric` vuelve como string de Postgres");
+      assert.equal(papudo.cotizacion, "7-9-COT26");
+      assert.equal(papudo.estado, "Aceptada");
+      assert.equal(papudo.producto, "80111715");
+    });
+
+    test("una orden de licitación no entra: ya está en ofertas", async () => {
+      const g = await comprasAgilesGanadas(sql, "78.307.503-2");
+      assert.equal(g.some((x) => x.codigoOrden === "7-4-OC26"), false);
+    });
+
+    test("la cancelada cuenta como ganada pero no suma al monto vendido", async () => {
+      // El proveedor sí la ganó y después se cayó: esconderla sería mentir, y
+      // sumarla también.
+      const r = await resumenCompraAgil(sql, "78.307.503-2");
+      assert.equal(r.ganadas, 2);
+      assert.equal(r.monto, 5000000);
+    });
+
+    test("cada proveedor ve solo lo suyo", async () => {
+      const otro = await resumenCompraAgil(sql, "44.444.444-4");
+      assert.equal(otro.ganadas, 1);
+      assert.equal(otro.monto, 100000);
+      const ninguna = await resumenCompraAgil(sql, "55.555.555-5");
+      assert.deepEqual(ninguna, { ganadas: 0, monto: 0 });
+      assert.deepEqual(await comprasAgilesGanadas(sql, "55.555.555-5"), []);
+    });
+
+    test("reprocesar el mes no duplica las órdenes", async () => {
+      async function* gen() {
+        yield* FILAS_OC;
+      }
+      await procesarMesOrdenes(sql, { columnas: ENC_OC, indice: indiceColumnas(ENC_OC), filas: gen() }, 2026, 5, '"ganadas2"');
+      const r = await resumenCompraAgil(sql, "78.307.503-2");
+      assert.equal(r.ganadas, 2, "la clave primaria es la orden, no (orden, mes)");
     });
   });
 
