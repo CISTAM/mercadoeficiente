@@ -1,7 +1,14 @@
 // Service worker: es el único que habla con mercadoeficiente.cl. El script de
 // contenido le pasa el código y recibe el resumen; así la página de Mercado
 // Público nunca hace la consulta ni ve nada más que el código.
-const API = "https://www.mercadoeficiente.cl/api/panel/";
+//
+// Se llama al dominio SIN `www` a propósito. Verificado con curl contra
+// producción: `https://www.mercadoeficiente.cl/api/panel/...` responde 307 a
+// `https://mercadoeficiente.cl/...`, y un fetch que sigue un redirect a un host
+// fuera de `host_permissions` falla sin pintar nada. Con `www` la extensión no
+// funcionaba NUNCA, en ninguna ficha. El manifiesto declara los dos hosts por si
+// el redirect cambia de sentido, pero la petición va directo al que responde.
+const API = "https://mercadoeficiente.cl/api/panel/";
 const PATRON_CODIGO = /^\d{1,7}-\d{1,5}-[A-Za-z0-9]{2,8}$/;
 
 chrome.runtime.onMessage.addListener((mensaje, remitente, responder) => {
@@ -11,7 +18,7 @@ chrome.runtime.onMessage.addListener((mensaje, remitente, responder) => {
     responder(null);
     return false;
   }
-  fetch(API + encodeURIComponent(codigo), { credentials: "omit" })
+  fetch(API + encodeURIComponent(codigo), { credentials: "omit", redirect: "follow" })
     .then((r) => (r.ok ? r.json() : null))
     .then(responder, () => responder(null));
   return true; // respuesta asíncrona

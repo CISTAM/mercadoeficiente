@@ -19,6 +19,8 @@ import { codigosDirectorio, listarOrganismos, listarRubros, nombresDeOrganismos,
 import { diaChile } from "../lib/fechas.ts";
 import { consultasUsadasHoy, ejecutarIngesta } from "../lib/ingesta.ts";
 import { ejecutarIngestaCompraAgil } from "../lib/ingestaCompraAgil.ts";
+import { obtenerCompraAgil } from "../lib/compraAgil.ts";
+import { panelDeCompraAgil } from "../lib/panel.ts";
 import type { LicitacionApi } from "../lib/mercadoPublico.ts";
 import { migrar } from "../scripts/migrar.ts";
 import { apiFalsa, compraAgilFalsa, detalles, itemCA, itemListado } from "./datos-prueba.ts";
@@ -582,6 +584,49 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
       const [{ cuenta }] = await sql<{ cuenta: number }[]>`
         select count(*)::int as cuenta from compras_agiles_productos where codigo_compra = ${codigo}`;
       assert.equal(cuenta, 2, "los productos se reemplazan, no se acumulan");
+    });
+
+    test("obtenerCompraAgil arma el panel que la extensión pinta", async () => {
+      // Sin esto, el endpoint del panel consultaba la API de LICITACIONES para
+      // un código -COT y devolvía 502 en toda ficha de Compra Ágil. Verificado
+      // contra producción antes del arreglo: 2407-799-COT26 daba 502 y estaba
+      // guardada desde hacía días.
+      const codigo = "2000-7-COT26";
+      const api = compraAgilFalsa({
+        total: 1,
+        detalles: {
+          [codigo]: itemCA(codigo, {
+            productos_solicitados: [
+              { codigo_producto: 80111618, nombre: "Servicios temporales", cantidad: 3, unidad_medida: "EA" },
+            ],
+          }),
+        },
+        item: () => itemCA(codigo),
+      });
+      await ejecutarIngestaCompraAgil({ sql, ticket, fetch: api.fetch, pausaMs: 0, presupuesto: 10 });
+
+      const leida = await obtenerCompraAgil(sql, codigo);
+      assert.ok(leida, "la compra ágil guardada tiene que poder leerse");
+      // Postgres devuelve `numeric` como string: si esto vuelve a fallar, el
+      // JSON del panel sale con "6000000" entre comillas.
+      assert.equal(typeof leida.compra.monto_disponible, "number");
+      assert.equal(leida.productos.length, 1);
+      assert.equal(typeof leida.productos[0].cantidad, "number");
+
+      const p = panelDeCompraAgil(leida.compra, leida.productos, "https://ejemplo.cl");
+      assert.equal(p.codigo, codigo);
+      assert.equal(p.compraAgil, true, "la extensión lo rotula distinto que una licitación");
+      // El monto es el DISPONIBLE, un tope: no se desglosa IVA porque la fuente
+      // no dice si lo incluye.
+      assert.equal(p.montoNeto, null);
+      assert.equal(p.items.length, 1);
+      // Una compra ágil no publica a quién se le adjudicó cada producto.
+      assert.equal(p.items[0].adjudicadoA, null);
+      assert.equal(p.fuente, "base", "no consulta la API: solo lee lo guardado");
+    });
+
+    test("una compra ágil que no está devuelve null, no una excepción", async () => {
+      assert.equal(await obtenerCompraAgil(sql, "9999-99-COT26"), null);
     });
 
     test("un cambio de estado hace que el detalle se vuelva a pedir", async () => {

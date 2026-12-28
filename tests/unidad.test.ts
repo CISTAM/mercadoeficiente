@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   agregarMes,
@@ -10,7 +11,8 @@ import {
 import { debeProcesar, normalizarEtag } from "../lib/archivos.ts";
 import { filtrosDesdeUrl } from "../lib/busqueda.ts";
 import type { LicitacionGuardada } from "../lib/busqueda.ts";
-import { fichaDesdeFila } from "../lib/ficha.ts";
+import { fichaDesdeFila, PATRON_CODIGO } from "../lib/ficha.ts";
+import { PATRON_COMPRA_AGIL } from "../lib/panel.ts";
 import { indiceColumnas } from "../lib/datosAbiertos.ts";
 import { diaChile, fechaMercadoPublico, fechaParaApi } from "../lib/fechas.ts";
 import { generarIcs, textoIcs } from "../lib/ics.ts";
@@ -584,4 +586,78 @@ test("agregarMes: las líneas aproximadas se cuentan en la oferta", async () => 
   assert.equal(r.ofertas.length, 1);
   assert.equal(r.ofertas[0].aproximados, 1);
   assert.equal(r.ofertas[0].lineas, 2);
+});
+
+// ─── La extensión ──────────────────────────────────────────────────────────
+
+// Los códigos se leen del archivo real de la extensión, no de una copia: si
+// alguien cambia el patrón allá, estas pruebas lo ven. La extensión es JS
+// suelto, sin build, así que no se puede importar.
+const PANEL_JS = readFileSync(new URL("../extension/panel.js", import.meta.url), "utf8");
+const FONDO_JS = readFileSync(new URL("../extension/fondo.js", import.meta.url), "utf8");
+
+function patronDe(fuente: string, nombre: string): RegExp {
+  const m = new RegExp(`const ${nombre} = (/.+/);`).exec(fuente);
+  assert.ok(m, `no se encontró ${nombre} en el archivo de la extensión`);
+  const cuerpo = m[1].slice(1, m[1].lastIndexOf("/"));
+  return new RegExp(cuerpo);
+}
+
+test("la extensión detecta los mismos códigos que acepta el servidor", () => {
+  // El patrón de la extensión busca DENTRO de un texto, así que es más
+  // estrecho que PATRON_CODIGO; lo que no puede es rechazar un código real.
+  // Pasaba con 3540-93-L126 y 750-1-L124: el tipo lleva un dígito ("L1") y el
+  // sufijo quedaba en tres cifras, que el patrón fijo de dos no tomaba. La
+  // extensión no pintaba NADA en esas licitaciones.
+  const buscar = patronDe(PANEL_JS, "BUSCAR");
+  const reales = [
+    "3540-93-L126",
+    "750-1-L124",
+    "906816-27-LP26",
+    "3637-44-LE26",
+    "2407-799-COT26",
+    "3596-405-AG26",
+    "1234-5-LR24",
+  ];
+  for (const codigo of reales) {
+    assert.ok(PATRON_CODIGO.test(codigo), `el servidor rechaza ${codigo}`);
+    assert.ok(buscar.test(codigo), `la extensión no detecta ${codigo}`);
+  }
+});
+
+test("la extensión no toma por código cualquier cosa con guiones", () => {
+  const buscar = patronDe(PANEL_JS, "BUSCAR");
+  for (const texto of ["12-3-45", "abc-de-fg12", "2026-12-27", "1-1-TOOLONG123456"]) {
+    assert.equal(buscar.test(texto), false, `detectó ${texto} como código`);
+  }
+});
+
+test("el service worker llama al dominio que responde, no al que redirige", () => {
+  // Verificado con curl contra producción: www responde 307 hacia el apex, y
+  // un fetch que sigue un redirect fuera de host_permissions falla sin pintar
+  // nada. Con `www` en la URL la extensión no funcionaba en ninguna ficha.
+  assert.match(FONDO_JS, /const API = "https:\/\/mercadoeficiente\.cl\/api\/panel\/"/);
+  const manifiesto = JSON.parse(readFileSync(new URL("../extension/manifest.json", import.meta.url), "utf8"));
+  // Los dos hosts declarados: el que responde y el que redirige.
+  assert.deepEqual(manifiesto.host_permissions, [
+    "https://mercadoeficiente.cl/*",
+    "https://www.mercadoeficiente.cl/*",
+  ]);
+  // Nunca pide permiso sobre el portal: el content script no necesita host_permissions.
+  assert.equal(
+    manifiesto.host_permissions.some((h: string) => h.includes("mercadopublico")),
+    false,
+  );
+  assert.equal(manifiesto.permissions, undefined, "la extensión no debe pedir permisos extra");
+});
+
+test("el patrón de compra ágil distingue COT de una licitación", () => {
+  // Sin esta distinción el endpoint consultaba la API de licitaciones para un
+  // código -COT y devolvía 502 en toda ficha de Compra Ágil.
+  for (const c of ["2407-799-COT26", "3596-302-COT26", "5684-539-COT26"]) {
+    assert.ok(PATRON_COMPRA_AGIL.test(c), `${c} debería ser compra ágil`);
+  }
+  for (const c of ["3540-93-L126", "906816-27-LP26", "3596-405-AG26"]) {
+    assert.equal(PATRON_COMPRA_AGIL.test(c), false, `${c} NO es compra ágil`);
+  }
 });

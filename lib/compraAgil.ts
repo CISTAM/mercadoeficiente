@@ -289,3 +289,38 @@ export function productosDeCompraAgil(i: ItemCA): FilaProductoCA[] {
     unidad: texto(p.unidad_medida),
   }));
 }
+
+// ─── Lectura de la base ────────────────────────────────────────────────────
+
+/**
+ * Una compra ágil guardada, con sus productos. Devuelve `null` si no está.
+ *
+ * Hacía falta para el panel de la extensión: `obtenerFicha` consulta la API de
+ * LICITACIONES, y una compra ágil no es una licitación, así que un código
+ * `-COT` devolvía 502 "No se pudo consultar Mercado Público". El dato ya estaba
+ * guardado por la ingesta; lo que no había era por dónde leerlo.
+ *
+ * Las dos consultas van una tras otra, nunca con `Promise.all`: ver `db()`.
+ */
+export async function obtenerCompraAgil(
+  sql: import("./db.ts").Sql,
+  codigo: string,
+): Promise<{ compra: FilaCompraAgil; productos: FilaProductoCA[] } | null> {
+  const [compra] = await sql<FilaCompraAgil[]>`
+    select codigo, nombre, id_estado, estado, descripcion, organismo_nombre, organismo_rut,
+           unidad_compra, region_codigo, region, monto_disponible, moneda, llamado,
+           total_ofertas, plazo_entrega_dias, direccion_entrega, id_orden_compra,
+           fecha_publicacion, fecha_cierre, fecha_ultimo_cambio
+    from compras_agiles where codigo = ${codigo}`;
+  if (!compra) return null;
+  const productos = await sql<FilaProductoCA[]>`
+    select correlativo, codigo_producto, nombre_producto, descripcion, cantidad, unidad
+    from compras_agiles_productos where codigo_compra = ${codigo} order by correlativo`;
+  // Postgres devuelve `numeric` como STRING, no como número: sin esto el tipo
+  // promete `number | null` y entrega "6000000", que se cuela hasta el JSON del
+  // panel. Verificado en el endpoint antes de arreglarlo.
+  return {
+    compra: { ...compra, monto_disponible: numero(compra.monto_disponible) },
+    productos: productos.map((p) => ({ ...p, cantidad: numero(p.cantidad) })),
+  };
+}
