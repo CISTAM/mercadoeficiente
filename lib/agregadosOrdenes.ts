@@ -7,6 +7,7 @@ import { campo, esAproximado, numeroCampo, siNo, type Tabla } from "./datosAbier
 import type { Sql } from "./db.ts";
 import { cuantil } from "./agregadosLicitaciones.ts";
 import { fechaMercadoPublico } from "./fechas.ts";
+import { canonizarRut } from "./perfil.ts";
 
 /**
  * Nombres de columna posibles para cada dato, en orden de preferencia.
@@ -37,6 +38,10 @@ export const COLUMNAS = {
   precio: ["precioNeto", "PrecioNeto"],
   total: ["totalLineaNeto", "TotalLineaNeto"],
   compraAgil: ["EsCompraAgil"],
+  nombreOrden: ["Nombre"],
+  montoOrden: ["MontoTotalOC_PesosChilenos", "MontoTotalOC", "TotalNetoOC"],
+  monedaOrden: ["TipoMonedaOC"],
+  estadoOrden: ["Estado"],
   envio: ["FechaEnvio"],
   aceptacion: ["FechaAceptacion"],
 } as const;
@@ -94,6 +99,41 @@ export type AgregadoOrden = {
 
 export type DiasOrganismo = { organismo: string; ordenes: number; diasMediana: number; diasP75: number };
 
+/**
+ * Una Compra Ágil ganada por un proveedor: una fila por orden de compra.
+ *
+ * El RUT sale de `RutSucursal`, no de `CodigoProveedor`, que es un código
+ * interno de ChileCompra y no un RUT (verificado: buscar el RUT ahí da cero
+ * coincidencias sin error).
+ */
+export type CompraGanada = {
+  codigoOrden: string;
+  rut: string;
+  organismo: string | null;
+  nombre: string | null;
+  monto: number | null;
+  moneda: string | null;
+  estado: string | null;
+  producto: string | null;
+  /** La cotización de la que viene, sacada del nombre de la orden. */
+  cotizacion: string | null;
+  aproximado: boolean;
+  fechaEnvio: Date | null;
+};
+
+/**
+ * El código de la compra ágil dentro del nombre de la orden.
+ *
+ * ChileCompra lo escribe en el nombre, no en una columna: "Servicio de
+ * Formulación y RS Proyectos Pavimentación compra ágil: 3596-302-COT26".
+ * Sin esto, la venta no se puede enlazar con la compra que la originó.
+ */
+export function cotizacionDeNombre(nombre: string | null): string | null {
+  if (!nombre) return null;
+  const m = /\b(\d{1,7}-\d{1,5}-COT\d{2})\b/i.exec(nombre);
+  return m ? m[1].toUpperCase() : null;
+}
+
 export type ResultadoMesOrdenes = {
   filas: number;
   /** Líneas con `EsCompraAgil = Si` (las que entran a los agregados). */
@@ -102,6 +142,8 @@ export type ResultadoMesOrdenes = {
   ordenes: number;
   productos: AgregadoOrden[];
   dias: DiasOrganismo[];
+  /** Una fila por orden de Compra Ágil, para la tabla `compras_ganadas`. */
+  ganadas: CompraGanada[];
 };
 
 type Grupo = { precios: number[]; aproximados: number; ruts: Set<string>; ordenes: Set<string>; total: number };
@@ -118,6 +160,9 @@ export async function agregarMesOrdenes(tabla: Tabla): Promise<ResultadoMesOrden
   const ix = tabla.indice;
   const grupos = new Map<string, Grupo>();
   const ordenes = new Set<string>();
+  // orden -> lo que ganó ese proveedor. Son ~55.600 por mes, con objetos
+  // pequeños: no se guarda ninguna fila completa del CSV.
+  const ganadas = new Map<string, CompraGanada & { mayor: number }>();
   // Una orden se cuenta una vez en los días aunque tenga varias líneas.
   const diasPorOrganismo = new Map<string, number[]>();
   let filas = 0;
@@ -146,6 +191,40 @@ export async function agregarMesOrdenes(tabla: Tabla): Promise<ResultadoMesOrden
 
     const prod = campo(fila, ix, col.producto!);
     const precio = numeroCampo(fila, ix, col.precio!);
+
+    // La venta, antes del `continue` de abajo: una orden sin producto o sin
+    // organismo no entra a los agregados, pero igual se la ganó alguien.
+    const rutCrudo = col.proveedor ? campo(fila, ix, col.proveedor) : null;
+    if (rutCrudo) {
+      const rutOrden = canonizarRut(rutCrudo);
+      let gan = ganadas.get(orden);
+      if (!gan) {
+        const nombreOrden = col.nombreOrden ? campo(fila, ix, col.nombreOrden) : null;
+        gan = {
+          codigoOrden: orden,
+          rut: rutOrden,
+          organismo: org,
+          nombre: nombreOrden,
+          monto: col.montoOrden ? numeroCampo(fila, ix, col.montoOrden) : null,
+          moneda: col.monedaOrden ? campo(fila, ix, col.monedaOrden) : null,
+          estado: col.estadoOrden ? campo(fila, ix, col.estadoOrden) : null,
+          producto: null,
+          cotizacion: cotizacionDeNombre(nombreOrden),
+          aproximado: col.montoOrden ? esAproximado(fila, ix, col.montoOrden) : false,
+          fechaEnvio: col.envio ? fechaCsv(campo(fila, ix, col.envio)) : null,
+          mayor: 0,
+        };
+        ganadas.set(orden, gan);
+      }
+      // El producto de su línea más cara, igual que en `ofertas`: es la que
+      // mejor describe qué vendió.
+      const linea = col.total ? numeroCampo(fila, ix, col.total) : precio;
+      if (prod && linea !== null && linea > gan.mayor) {
+        gan.mayor = linea;
+        gan.producto = prod;
+      }
+    }
+
     if (!org || !prod || precio === null || precio <= 0) continue;
     const kg = `${prod}\u0000${org}`;
     let g = grupos.get(kg);
@@ -185,7 +264,14 @@ export async function agregarMesOrdenes(tabla: Tabla): Promise<ResultadoMesOrden
     dias.push({ organismo, ordenes: v.length, diasMediana: cuantil(v, 0.5), diasP75: cuantil(v, 0.75) });
   }
 
-  return { filas, lineasCompraAgil, ordenes: ordenes.size, productos, dias };
+  return {
+    filas,
+    lineasCompraAgil,
+    ordenes: ordenes.size,
+    productos,
+    dias,
+    ganadas: [...ganadas.values()].map(({ mayor: _mayor, ...g }) => g),
+  };
 }
 
 const LOTE = 1000;
@@ -195,6 +281,7 @@ export async function guardarMesOrdenes(sql: Sql, anio: number, mes: number, r: 
   await sql.begin(async (tx) => {
     await tx`delete from agregados_ordenes where anio = ${anio} and mes = ${mes}`;
     await tx`delete from dias_ordenes where anio = ${anio} and mes = ${mes}`;
+    await tx`delete from compras_ganadas where anio = ${anio} and mes = ${mes}`;
     for (let i = 0; i < r.productos.length; i += LOTE) {
       const filas = r.productos.slice(i, i + LOTE).map((a) => ({
         producto: a.producto,
@@ -222,6 +309,44 @@ export async function guardarMesOrdenes(sql: Sql, anio: number, mes: number, r: 
         dias_p75: d.diasP75,
       }));
       await tx`insert into dias_ordenes ${tx(filas)}`;
+    }
+    // Una orden puede aparecer en el CSV de dos meses (se envía en uno y se
+    // acepta en otro). El `delete` de arriba es por mes, así que la misma orden
+    // podría quedar en los dos; el upsert por clave primaria lo impide y
+    // conserva la versión más nueva, igual que en `ofertas`.
+    for (let i = 0; i < r.ganadas.length; i += LOTE) {
+      const filas = r.ganadas.slice(i, i + LOTE).map((g) => ({
+        codigo_orden: g.codigoOrden,
+        rut: g.rut,
+        anio,
+        mes,
+        organismo: g.organismo,
+        nombre: g.nombre,
+        monto: g.monto,
+        moneda: g.moneda,
+        estado: g.estado,
+        producto: g.producto,
+        cotizacion: g.cotizacion,
+        aproximado: g.aproximado,
+        fecha_envio: g.fechaEnvio,
+      }));
+      await tx`
+        insert into compras_ganadas ${tx(filas)}
+        on conflict (codigo_orden) do update set
+          rut = excluded.rut,
+          anio = excluded.anio,
+          mes = excluded.mes,
+          organismo = excluded.organismo,
+          nombre = excluded.nombre,
+          monto = excluded.monto,
+          moneda = excluded.moneda,
+          estado = excluded.estado,
+          producto = excluded.producto,
+          cotizacion = excluded.cotizacion,
+          aproximado = excluded.aproximado,
+          fecha_envio = excluded.fecha_envio
+        where (excluded.anio, excluded.mes) >= (compras_ganadas.anio, compras_ganadas.mes)
+      `;
     }
   });
 }

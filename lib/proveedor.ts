@@ -192,3 +192,78 @@ export async function organismosDeProveedor(sql: Sql, rutCrudo: string, limite =
   `;
   return filas.map((f) => ({ organismo: f.organismo, ofertadas: Number(f.ofertadas), ganadas: Number(f.ganadas) }));
 }
+
+// ─── Compras Ágiles ganadas ────────────────────────────────────────────────
+
+/** Una Compra Ágil que ganó, desde `compras_ganadas` (migración 010). */
+export type CompraAgilGanada = {
+  codigoOrden: string;
+  anio: number;
+  mes: number;
+  organismo: string | null;
+  nombre: string | null;
+  monto: number | null;
+  estado: string | null;
+  producto: string | null;
+  /** La cotización de la que viene, para enlazarla con la compra ágil. */
+  cotizacion: string | null;
+  aproximado: boolean;
+};
+
+/**
+ * Lo que ganó por Compra Ágil, de lo más nuevo a lo más viejo.
+ *
+ * Va aparte del historial de licitaciones y no mezclado con él: son dos cosas
+ * distintas. En una licitación se sabe contra quién compitió y a qué precio
+ * ofertó cada uno; en una Compra Ágil el CSV solo trae la orden ganadora, así
+ * que no hay con quién comparar. Juntarlas en una sola tabla haría creer que
+ * las columnas de "quién ganó" están vacías por falta de dato y no porque la
+ * pregunta no aplica.
+ */
+export async function comprasAgilesGanadas(sql: Sql, rutCrudo: string, limite = 100): Promise<CompraAgilGanada[]> {
+  const rut = canonizarRut(rutCrudo);
+  const filas = await sql<
+    {
+      codigo_orden: string;
+      anio: number;
+      mes: number;
+      organismo: string | null;
+      nombre: string | null;
+      monto: string | null;
+      estado: string | null;
+      producto: string | null;
+      cotizacion: string | null;
+      aproximado: boolean;
+    }[]
+  >`
+    select codigo_orden, anio, mes, organismo, nombre, monto, estado, producto, cotizacion, aproximado
+    from compras_ganadas
+    where rut = ${rut}
+    order by anio desc, mes desc, fecha_envio desc nulls last, codigo_orden
+    limit ${limite}`;
+  return filas.map((f) => ({
+    codigoOrden: f.codigo_orden,
+    anio: Number(f.anio),
+    mes: Number(f.mes),
+    organismo: f.organismo,
+    nombre: f.nombre,
+    // Postgres devuelve `numeric` como string.
+    monto: f.monto === null ? null : Number(f.monto),
+    estado: f.estado,
+    producto: f.producto,
+    cotizacion: f.cotizacion,
+    aproximado: f.aproximado,
+  }));
+}
+
+/** Cuántas Compras Ágiles ganó y cuánto suman, para el encabezado de su ficha. */
+export async function resumenCompraAgil(sql: Sql, rutCrudo: string): Promise<{ ganadas: number; monto: number }> {
+  const rut = canonizarRut(rutCrudo);
+  // Una orden cancelada no es una venta: no se suma al monto, pero tampoco se
+  // esconde de la lista, porque el proveedor sí la ganó y después se cayó.
+  const [t] = await sql<{ ganadas: string; monto: string }[]>`
+    select count(*) as ganadas,
+           coalesce(sum(monto) filter (where lower(coalesce(estado, '')) <> 'cancelada'), 0) as monto
+    from compras_ganadas where rut = ${rut}`;
+  return { ganadas: Number(t?.ganadas ?? 0), monto: Number(t?.monto ?? 0) };
+}

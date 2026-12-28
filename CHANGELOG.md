@@ -4,6 +4,21 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.24.0] - 2026-12-28
+
+### Added
+
+- **Las Compras Ágiles ganadas aparecen en la ficha del proveedor** (`db/migraciones/010_compras_ganadas.sql`, `lib/agregadosOrdenes.ts`, `lib/proveedor.ts`, `app/proveedor/[rut]/page.tsx`). Hasta ahora el historial salía solo de `ofertas`, que viene del CSV de **licitaciones**, así que un proveedor con Compras Ágiles ganadas veía "0 ganadas": cada número era cierto por separado y el conjunto, falso. Caso que lo destapó: una Compra Ágil de $5.000.000 en Papudo, orden `3596-405-AG26`, que estaba en los datos públicos y no aparecía en ninguna parte.
+- **El RUT se lee de `RutSucursal`, no de `CodigoProveedor`.** Esa última columna es un **código interno de ChileCompra**, no un RUT: buscar un RUT ahí devuelve cero coincidencias **sin ningún error**, que es la peor forma de fallar. Costó un pase completo del CSV de mayo (399.401 filas, cero resultados) descubrirlo. `RutSucursal` viene en 399.277 de esas filas.
+- **La cotización se saca del nombre de la orden** (`cotizacionDeNombre`). ChileCompra escribe el código de la compra ágil dentro del nombre —"… compra ágil: 3596-302-COT26"— y no en una columna propia, así que sin esto la venta no se puede enlazar con la compra que la originó.
+
+### Changed
+
+- **La ficha ya no dice "0 ganadas" a secas**: separa "licitaciones ganadas" de "Compras Ágiles ganadas", con su monto vendido, y explica que son dos caminos distintos para venderle al Estado. **El monto vendido no suma las órdenes canceladas**, pero esas órdenes **sí aparecen en la lista**: el proveedor las ganó y después se cayeron, y esconderlas sería tan engañoso como sumarlas.
+- **Un proveedor que solo ganó Compras Ágiles ya tiene ficha.** Antes la página exigía `ofertadas > 0` y le habría devuelto 404 a quien nunca ofertó a una licitación pero sí le vendió al Estado.
+- **Solo se guardan las órdenes de Compra Ágil, no todas.** Medido en 2026-5: 137.277 órdenes, de ellas **55.595 ágiles (40,5 %)**. Guardarlas todas serían ~1,24 millones de filas en los nueve meses, unos **228 MB** sobre los 500 del plan; solo las ágiles, ~500.000 filas y unos 75 MB. Las de licitación ya están cubiertas por `ofertas`, que además trae las **perdedoras**, así que guardarlas acá sería duplicar con menos información.
+- **La tabla de Compra Ágil no promete comparar precios**, y lo dice: la fuente publica la orden del que ganó, no las cotizaciones que perdieron. A cambio, su monto **sí es plata de verdad** (total de la orden, con cantidades), a diferencia de `ofertas.monto`, que es una suma de precios unitarios.
+
 ## [5.23.0] - 2026-12-28
 
 ### Fixed
@@ -423,6 +438,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.24.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.23.0...v5.24.0
 [5.23.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.22.0...v5.23.0
 [5.22.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.21.0...v5.22.0
 [5.21.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.20.0...v5.21.0
