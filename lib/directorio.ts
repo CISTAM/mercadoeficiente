@@ -96,3 +96,35 @@ export async function codigosDirectorio(sql: Sql): Promise<{ organismos: string[
     where codigo_producto ~ '^[0-9]{2}' and categoria is not null`;
   return { organismos: organismos.map((o) => o.codigo), rubros: rubros.map((r) => r.codigo) };
 }
+
+/**
+ * Nombre de varios organismos de una vez, en UNA consulta.
+ *
+ * El historial de un proveedor trae hasta 100 licitaciones de decenas de
+ * organismos distintos, y `obtenerOrganismo` consulta de a uno. Resolverlos en
+ * serie serían decenas de viajes a la base (en paralelo no es opción: el pooler
+ * en modo transacción deja colgadas las consultas que comparten conexión, ver
+ * `db()`), así que van todos en un `in`.
+ *
+ * Un código sin nombre simplemente no aparece en el mapa: la interfaz muestra
+ * el código pelado, que sigue siendo un enlace útil a `/organismo/[codigo]`.
+ *
+ * Busca en `organismos` (el histórico del CSV, ~1.100 organismos) y completa
+ * con `licitaciones` (lo que trae la API, solo las vigentes). Las dos hacen
+ * falta: la primera cubre el histórico de las ofertas, la segunda alcanza a un
+ * organismo que publicó recién y cuyo mes todavía no se procesa.
+ */
+export async function nombresDeOrganismos(sql: Sql, codigos: string[]): Promise<Map<string, string>> {
+  const unicos = [...new Set(codigos.filter((c) => c))];
+  // `in ${sql([])}` es un error de sintaxis en Postgres, no una lista vacía.
+  if (unicos.length === 0) return new Map();
+  const filas = await sql<{ codigo: string; nombre: string }[]>`
+    select codigo, nombre from organismos where codigo in ${sql(unicos)}
+    union all
+    select organismo_codigo as codigo, mode() within group (order by organismo_nombre) as nombre
+    from licitaciones
+    where organismo_codigo in ${sql(unicos)} and organismo_nombre is not null
+      and organismo_codigo not in (select codigo from organismos)
+    group by organismo_codigo`;
+  return new Map(filas.map((f) => [f.codigo, f.nombre]));
+}

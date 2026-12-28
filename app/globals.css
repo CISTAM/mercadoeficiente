@@ -1149,3 +1149,21 @@ tbody tr:hover { background: var(--superficie-2); }
 @media (prefers-reduced-motion: no-preference) {
   .barra-relleno { transition: width 240ms ease-out; }
 }
+
+/* Listas de puntos dentro de una tarjeta (ej. "Qué vas a ver" en /proveedor).
+   El reset deja `ul` sin sangría, así que sin esto las viñetas se salen. */
+.lista-puntos {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: 8px;
+  color: var(--texto-suave);
+}
+.lista-puntos strong { color: var(--texto); }
+
+/* El botón de un formulario de una sola línea: `.buscador` alinea al final, así
+   que necesita el mismo alto mínimo que un input para no quedar flotando. */
+.campo-boton .boton {
+  width: 100%;
+  min-height: 46px;
+}

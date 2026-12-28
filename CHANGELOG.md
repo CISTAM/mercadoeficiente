@@ -4,6 +4,23 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.22.0] - 2026-12-27
+
+### Added
+
+- **Página de un proveedor** (`app/proveedor/page.tsx`, `app/proveedor/[rut]/page.tsx`). Con el RUT basta y no hace falta cuenta: qué ofertó, qué ganó, contra quién perdió y a qué precio, licitación por licitación. Es el equivalente a `history`, `versus` y `competitors` de oferente.cl. El RUT se valida con su dígito verificador y la entrada redirige al formato canónico, así que un error de tecleo no genera una página 404 por cada variante.
+- **"Cuando perdió, ¿fue por precio?"**, el bloque central de esa página. Dice en cuántas de las perdidas ofertó **más barato que quien ganó**, al lado de la referencia del mercado. La página NO lo presenta como irregularidad y lo dice explícitamente: las bases ponderan además calidad técnica, experiencia y plazos, y es legítimo que gane una oferta más cara con mejor evaluación; este dato no distingue esos casos de los que no la tienen, y para saberlo hay que leer el acta de evaluación. Lo que sí permite es comparar un caso contra lo normal.
+- **Tabla `organismos`** (`db/migraciones/009_organismos.sql`) con el nombre de cada organismo comprador, llenada desde el CSV (`NombreOrganismo`). Hacía falta porque el nombre salía de la tabla `licitaciones`, que trae lo consultado por la API: medido en producción, `ofertas` tiene **1.083 organismos distintos y `licitaciones` solo seis de ellos**, así que la página decía "Organismo 113255" en vez de cómo se llama. Va aparte y no como columna de `ofertas` por lo mismo que `proveedores`: repetir el nombre en 315.000 filas costaría megabytes para nada.
+- **`nombresDeOrganismos`** (`lib/directorio.ts`): resuelve muchos códigos en **una** consulta. El historial de un proveedor trae decenas de organismos y `obtenerOrganismo` consulta de a uno; en serie serían decenas de viajes, y en paralelo no es opción porque el pooler en modo transacción deja colgadas las consultas que comparten conexión.
+
+### Fixed
+
+- **Un nombre de organismo que no se puede resolver ya no tumba la ficha del proveedor.** Encontrado en pantalla y no por las pruebas: con la migración 009 todavía sin aplicar, la consulta falla, el `try` de la página la convertía en `notFound()` y **toda la página devolvía 404**. Resolver un nombre es cosmético —la interfaz muestra el código como respaldo y sigue enlazando a `/organismo/[codigo]`— así que ahora va en su propio `try`. Sin esto, la página habría estado caída entre el despliegue y la recarga de datos.
+
+### Changed
+
+- **El agregador guarda el nombre del organismo** (`lib/agregadosLicitaciones.ts`). La lectura va **antes** del `continue` que descarta las líneas sin oferente: una línea sin postulantes no genera oferta pero sí dice cómo se llama el organismo. La columna es opcional, así que un encabezado que no la traiga sigue funcionando. **Requiere reprocesar los meses** para llenar la tabla.
+
 ## [5.21.0] - 2026-12-27
 
 ### Added
@@ -388,6 +405,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.22.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.21.0...v5.22.0
 [5.21.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.20.0...v5.21.0
 [5.20.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.19.0...v5.20.0
 [5.19.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.18.1...v5.19.0

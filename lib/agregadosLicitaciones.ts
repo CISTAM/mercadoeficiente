@@ -23,6 +23,7 @@ import type { Sql } from "./db.ts";
 export const COLUMNAS = {
   licitacion: ["CodigoExterno", "Codigo", "CodigoLicitacion"],
   organismo: ["CodigoOrganismo", "CodigoUnidad", "RutUnidad"],
+  nombreOrganismo: ["NombreOrganismo"],
   producto: ["CodigoProductoONU"],
   proveedor: ["RutProveedor"],
   nombre: ["NombreProveedor", "Nombre Proveedor"],
@@ -128,6 +129,8 @@ export type ResultadoMes = {
   ofertas: Oferta[];
   /** Nombre de cada proveedor visto este mes, para la tabla `proveedores`. */
   nombres: { rut: string; nombre: string }[];
+  /** Nombre de cada organismo visto este mes, para la tabla `organismos`. */
+  organismos: { codigo: string; nombre: string }[];
 };
 
 /** Lo que se acumula de un par (licitación, proveedor) mientras se recorre el CSV. */
@@ -181,6 +184,8 @@ export async function agregarMes(tabla: Tabla): Promise<ResultadoMes> {
   const participaciones = new Map<string, Participacion>();
   /** rut -> nombre. Aparte de las ofertas: 34.319 proveedores contra 315.000 ofertas. */
   const nombres = new Map<string, string>();
+  /** código -> nombre del organismo. Son ~1.100 contra 315.000 ofertas. */
+  const organismos = new Map<string, string>();
   const licitaciones = new Set<string>();
   /** Valores de "Oferta seleccionada" que no se entendieron, para el aviso. */
   const desconocidos = new Map<string, number>();
@@ -200,6 +205,14 @@ export async function agregarMes(tabla: Tabla): Promise<ResultadoMes> {
     const precio = numeroCampo(fila, ix, col.precio!);
     if (!lic) continue;
     licitaciones.add(lic);
+    // Antes del `continue` de abajo a propósito: una línea sin oferente sigue
+    // diciendo cómo se llama el organismo, y es la única fuente del nombre para
+    // los ~1.100 organismos del histórico. La tabla `licitaciones`, que lo
+    // traía hasta ahora, solo tiene los que se consultaron por la API: seis.
+    if (org && col.nombreOrganismo && !organismos.has(org)) {
+      const no = campo(fila, ix, col.nombreOrganismo);
+      if (no) organismos.set(org, no);
+    }
     // Sin proveedor o sin precio no hay oferta: es una línea de la licitación sin postulantes.
     if (!rut || precio === null || precio <= 0) continue;
 
@@ -326,6 +339,7 @@ export async function agregarMes(tabla: Tabla): Promise<ResultadoMes> {
     proveedores: [...porRut.values()],
     ofertas,
     nombres: [...nombres].map(([rut, nombre]) => ({ rut, nombre })),
+    organismos: [...organismos].map(([codigo, nombre]) => ({ codigo, nombre })),
   };
 }
 
@@ -405,6 +419,10 @@ export async function guardarMes(sql: Sql, anio: number, mes: number, r: Resulta
     for (let i = 0; i < r.nombres.length; i += LOTE) {
       const filas = r.nombres.slice(i, i + LOTE).map((n) => ({ rut: n.rut, nombre: n.nombre }));
       await tx`insert into proveedores ${tx(filas)} on conflict (rut) do update set nombre = excluded.nombre, visto = now()`;
+    }
+    for (let i = 0; i < r.organismos.length; i += LOTE) {
+      const filas = r.organismos.slice(i, i + LOTE).map((o) => ({ codigo: o.codigo, nombre: o.nombre }));
+      await tx`insert into organismos ${tx(filas)} on conflict (codigo) do update set nombre = excluded.nombre, visto = now()`;
     }
   });
 }
