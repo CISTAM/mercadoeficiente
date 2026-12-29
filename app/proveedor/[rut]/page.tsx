@@ -79,6 +79,10 @@ async function datos(rut: string): Promise<Datos | null> {
     const codigos = [
       ...historial.map((l) => l.organismo).filter((o): o is string => o !== null),
       ...organismos.map((o) => o.organismo),
+      // Los de las Compras Ágiles también: sin esto su tabla mostraba
+      // "Organismo 115302" mientras la de licitaciones, al lado, decía el
+      // nombre. Visto en producción, no en las pruebas.
+      ...agiles.map((c) => c.organismo).filter((o): o is string => o !== null),
     ];
     // En su propio try: el nombre del organismo es cosmético —la interfaz
     // muestra el código como respaldo— y no puede tumbar la ficha. Verificado

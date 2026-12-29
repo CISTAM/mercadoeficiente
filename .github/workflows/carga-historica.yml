@@ -1,6 +1,18 @@
 # Carga histórica de Datos Abiertos (licitaciones) a la tabla de agregados.
 # Retrocede mes a mes desde el actual y corta por tiempo; la corrida siguiente
 # retoma sola porque los meses ya cargados (mismo ETag) se saltan.
+#
+# EL RANGO NO ES UNA PREFERENCIA, ES LO QUE CABE. Medido en producción el
+# 2026-12-28, con los nueve meses de 2026-4 a 2026-12 ya cargados: la base ocupa
+# 442 MB de los 500 del plan gratis de Supabase, así que quedan 58 MB. Cada mes
+# nuevo pesa unos 44 MB sumando sus cuatro tablas (compras_ganadas ~16 MB,
+# agregados_ordenes ~17 MB, ofertas ~8,5 MB, agregados_licitaciones ~3 MB), o
+# sea que cabe UN mes más, no los 45 que van hasta 2022. Al llegar al límite
+# Supabase deja la base en solo lectura y se cae la ingesta.
+#
+# Por eso el valor por defecto es 2026-4 y no 2022-1: sin esto, la corrida
+# programada llenaba la base sola. Antes de bajarlo hay que liberar espacio o
+# subir de plan; el cálculo está en el CHANGELOG de 5.24.1.
 # Secreto del repo: DATABASE_URL. No usa el ticket de Mercado Público.
 name: Carga histórica
 
@@ -10,8 +22,8 @@ on:
   workflow_dispatch:
     inputs:
       desde:
-        description: Mes más viejo a cargar (AAAA-M)
-        default: "2022-1"
+        description: Mes más viejo a cargar (AAAA-M). Ojo, solo cabe ~1 mes más en el plan gratis.
+        default: "2026-4"
       forzar:
         description: Reprocesar los meses ya cargados (cuando cambia el código que agrega)
         type: boolean
@@ -32,7 +44,7 @@ jobs:
       contents: read
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      HISTORICO_DESDE: ${{ inputs.desde || '2022-1' }}
+      HISTORICO_DESDE: ${{ inputs.desde || '2026-4' }}
       HISTORICO_LIMITE_MIN: "300"
       HISTORICO_FORZAR: ${{ inputs.forzar && '1' || '0' }}
     steps:
