@@ -4,9 +4,10 @@
 // y el detalle exige una consulta por código. Cada corrida:
 //   1. Una consulta al listado de activas → inserta las nuevas y marca para
 //      refrescar las que cambiaron de estado o salieron del listado.
-//   2. Pide el detalle de las pendientes por prioridad (nunca detalladas y
-//      cierre más próximo primero), sin pasar el presupuesto de la corrida
-//      ni el límite diario registrado en `consultas_api`.
+//   2. Pide el detalle de las pendientes por prioridad (nunca detalladas,
+//      abiertas antes que cerradas y cierre más próximo primero), sin pasar
+//      el presupuesto de la corrida ni el límite diario registrado en
+//      `consultas_api`.
 //
 // La API también limita por ráfaga, no solo por día: responde 429 mucho antes
 // de las 10.000 consultas si se le pide muy seguido, y el sitio comparte ese
@@ -207,8 +208,13 @@ export async function ejecutarIngesta(opciones: OpcionesIngesta): Promise<Resume
         const limite = error instanceof ErrorApi && error.status === 429;
         const caida = error instanceof ErrorApi && error.status >= 500;
         if (!limite && !caida) return "fallo";
-        if (intento >= reintentos || resumen.consultas >= disponibles) {
-          if (limite || resumen.consultas >= disponibles) {
+        // El presupuesto se gastó mientras esperaba: no es culpa de la API.
+        if (resumen.consultas >= disponibles) {
+          resumen.cortadaPor = "presupuesto agotado";
+          return "cortar";
+        }
+        if (intento >= reintentos) {
+          if (limite) {
             resumen.cortadaPor = reintentos > 0 ? `${mensaje} tras ${reintentos} reintentos` : mensaje;
             return "cortar";
           }
@@ -237,7 +243,12 @@ export async function ejecutarIngesta(opciones: OpcionesIngesta): Promise<Resume
       select codigo from licitaciones
       where detalle_en is null
          or (codigo_estado = 5 and detalle_en < ${inicio}::timestamptz - interval '24 hours')
-      order by detalle_en nulls first, fecha_cierre asc nulls last
+      order by detalle_en nulls first,
+               -- Primero las que siguen abiertas: son las únicas que el sitio
+               -- puede mostrar como tales, y "cierre más próximo" a secas
+               -- ordenaba por el pasado más lejano, o sea lo ya cerrado.
+               (codigo_estado = 5 and (fecha_cierre is null or fecha_cierre > now())) desc,
+               fecha_cierre asc nulls last
       limit ${disponibles - resumen.consultas}`;
 
     let seguidos = 0;
