@@ -327,6 +327,12 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
     assert.ok(codigos.includes("55555501"), "con nombre entra al sitemap");
     assert.ok(!codigos.includes("55555503"), "sin nombre no entra al sitemap");
     assert.ok(!codigos.includes("55555502"), "con pocas ofertas no entra al sitemap");
+
+    // La licitación y el organismo se borran al terminar: las pruebas comparten
+    // una sola base, y varias de más abajo cuentan cuántas licitaciones hay.
+    // Dejarlas puestas hace fallar a esas, no a esta.
+    await sql`delete from licitaciones where codigo = '2-2-LE26'`; // arrastra sus `items`
+    await sql`delete from organismos where codigo = 'ORG9'`;
   });
 
   test("panel: trae un precio por producto, prefiere el mismo organismo y no publica con menos de 5 ofertas", async () => {
