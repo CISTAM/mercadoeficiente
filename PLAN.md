@@ -378,9 +378,15 @@ El ticket está puesto desde el 2026-12-27 y funciona en los dos lados: en GitHu
 
 **Arreglado en 5.25.1:** un 429 o un 5xx ya no corta la corrida: espera y reintenta el mismo código duplicando la espera (5 s, 10 s, 20 s), y solo corta si persiste. La pausa sube a 1 s, y la pausa, los reintentos y la espera son configurables por variable de entorno e input del workflow, para medir sin tocar código.
 
-**Qué medir en la próxima corrida a mano:** si llega a las 300 consultas, el límite era de ráfaga y queda resuelto. Si vuelve a morir con `esperas` agotadas, el cupo es del ticket y hay que pedirle uno con más holgura a ChileCompra. El número que lo dice es `esperas` en el resumen.
+**Medido el 2026-12-31 con una corrida a mano** (pausa 1 s, presupuesto 300): `{"consultas":15,"enListado":3423,"nuevas":48,"detalladas":8,"errores":6,"esperas":5,"cortadaPor":"Mercado Público respondió 500 tras 3 reintentos"}`. El desglose del log zanja la pregunta:
 
-**Si resulta ser el ticket**, el paso siguiente es dejar de llamar en vivo desde el sitio (`lib/ficha.ts`) y servir solo lo guardado, para que la ingesta no compita con los rastreadores.
+- `813-135-L126` dio 429, esperó 5 s y **el reintento pasó**.
+- `2080-407-LE26` dio 429, esperó 5 s y **el reintento pasó**.
+- `643-57-LE26` dio **500 en los cuatro intentos** y cortó la corrida.
+
+O sea: **el 429 era de ráfaga y se suelta en cinco segundos**. No es el ticket, no es la cuota diaria y no hace falta pedirle nada a ChileCompra. Lo que cortaba ahora era otra cosa: hay licitaciones cuyo detalle la API no entrega nunca, y como la cola pide primero las que no tienen detalle, una sola bastaba para bloquear todas las corridas. Arreglado en 5.25.2: un 5xx que persiste marca esa licitación y la corrida sigue.
+
+Queda sin resolver, y conviene vigilarlo: el sitio sigue resolviendo fichas en vivo desde `lib/ficha.ts` con el mismo ticket, así que un rastreador recorriendo las 3.400 licitaciones puede provocar 429 en la ingesta. Mientras los reintentos los absorban, no es urgente.
 
 ---
 

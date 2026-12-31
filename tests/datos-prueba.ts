@@ -113,14 +113,14 @@ export function itemListado(d: LicitacionApi): LicitacionApi {
 export function apiFalsa(opciones: {
   listado: () => LicitacionApi[];
   detalles: () => Record<string, LicitacionApi>;
-  fallarCon?: () => number | null;
+  fallarCon?: (url: URL) => number | null;
 }) {
   const llamadas: URL[] = [];
   const fetch = async (url: string): Promise<Response> => {
     const u = new URL(url);
     llamadas.push(u);
     if (u.searchParams.get("ticket") !== "ticket-de-prueba") return new Response("{}", { status: 401 });
-    const fallo = opciones.fallarCon?.();
+    const fallo = opciones.fallarCon?.(u);
     if (fallo) return new Response("{}", { status: fallo });
     if (u.searchParams.get("estado") === "activas") {
       const listado = opciones.listado();
