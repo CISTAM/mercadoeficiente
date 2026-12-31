@@ -148,6 +148,34 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
     await ejecutarIngesta(opciones());
   });
 
+  test("un código cuyo detalle la API nunca entrega no bloquea a los demás", async () => {
+    await sql`update licitaciones set detalle_en = null`;
+    fallo = null;
+    // Pasó de verdad con 643-57-LE26: 500 en los cuatro intentos. Como la cola
+    // pide primero las que no tienen detalle, cortaba todas las corridas.
+    const apiRota = apiFalsa({
+      listado: () => listado,
+      detalles: () => datos,
+      fallarCon: (url) => (url.searchParams.get("codigo") === "2222-10-LP26" ? 500 : null),
+    });
+    const r = await ejecutarIngesta({
+      sql,
+      ticket,
+      fetch: apiRota.fetch,
+      pausaMs: 0,
+      esperaReintentoMs: 0,
+    });
+    assert.equal(r.cortadaPor, null, "un código roto no debe cortar la corrida");
+    assert.equal(r.saltadas, 1);
+    assert.equal(r.detalladas, 2, "las otras dos se detallan igual");
+    const [{ marcada }] = await sql<{ marcada: boolean }[]>`
+      select detalle_en is not null as marcada from licitaciones where codigo = '2222-10-LP26'`;
+    assert.ok(marcada, "la saltada queda marcada para no pedirla en cada corrida");
+    // Se restaura para las pruebas de búsqueda.
+    await sql`update licitaciones set detalle_en = null`;
+    await ejecutarIngesta(opciones());
+  });
+
   test("buscar 'aseo' en Región del Biobío devuelve solo la abierta", async () => {
     const { filas, total } = await buscar(sql, { q: "aseo", region: "Región del Biobío" });
     assert.equal(total, 1);

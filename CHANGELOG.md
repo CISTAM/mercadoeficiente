@@ -4,6 +4,19 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.25.2] - 2026-12-31
+
+Medido en producción lo de 5.25.1: el 429 era de ráfaga y se arregló, pero apareció otra causa de corte.
+
+### Fixed
+
+- **Un código cuyo detalle la API nunca entrega bloqueaba la ingesta entera.** En la primera corrida a mano, `643-57-LE26` respondió 500 en los cuatro intentos y cortó la corrida con 8 detalles hechos. Como la cola pide primero las licitaciones sin detalle, ese mismo código volvía a salir el primero en cada corrida: una licitación rota en la API bastaba para dejar el sitio sin datos indefinidamente. Ahora un 5xx que persiste tras los reintentos marca esa licitación y sigue con la siguiente; las publicadas vuelven a la cola a las 24 horas de todos modos. Un 429 que persiste sí corta, porque ahí insistir no sirve. Si la API entera está caída, los errores seguidos cortan igual.
+
+### Added
+
+- **`saltadas` en el resumen de la corrida**: cuántas licitaciones se dejaron de lado porque la API no entrega su detalle.
+- `apiFalsa` recibe la URL en `fallarCon`, para poder fallar en un código concreto y no en cualquiera.
+
 ## [5.25.1] - 2026-12-31
 
 La ingesta de licitaciones se cortaba al primer 429 y entraban 2 o 3 detalles por corrida.
@@ -485,6 +498,7 @@ Cumplimiento de las políticas de AdSense, después de revisar el sitio en produ
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.25.2]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.25.1...v5.25.2
 [5.25.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.25.0...v5.25.1
 [5.25.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.24.1...v5.25.0
 [5.24.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.24.0...v5.24.1

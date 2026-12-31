@@ -12,6 +12,11 @@
 // de las 10.000 consultas si se le pide muy seguido, y el sitio comparte ese
 // cupo cuando resuelve una ficha en vivo. Por eso un 429 no corta la corrida:
 // espera y reintenta el mismo código, duplicando la espera.
+//
+// Y hay códigos cuyo detalle la API nunca entrega: responden 500 siempre. Como
+// la cola pide primero las que no tienen detalle, uno solo bloqueaba la ingesta
+// corrida tras corrida. Un 500 que persiste marca esa licitación y sigue con la
+// siguiente; si están todas así, los errores seguidos cortan igual.
 import type { Sql } from "./db.ts";
 import { diaChile } from "./fechas.ts";
 import {
@@ -51,6 +56,8 @@ export type ResumenIngesta = {
   errores: number;
   /** Veces que esperó y reintentó tras un 429 o una caída. */
   esperas: number;
+  /** Licitaciones dejadas de lado porque la API no entrega su detalle. */
+  saltadas: number;
   cortadaPor: string | null;
 };
 
@@ -160,6 +167,7 @@ export async function ejecutarIngesta(opciones: OpcionesIngesta): Promise<Resume
     detalladas: 0,
     errores: 0,
     esperas: 0,
+    saltadas: 0,
     cortadaPor: null,
   };
 
@@ -178,7 +186,8 @@ export async function ejecutarIngesta(opciones: OpcionesIngesta): Promise<Resume
   /**
    * Pide y guarda un detalle. Ante un 429 o un 5xx espera y reintenta el mismo
    * código: el límite por ráfaga se suelta solo, y cortar la corrida entera
-   * dejaba sin usar casi todo el presupuesto. Solo corta si persiste.
+   * dejaba sin usar casi todo el presupuesto. Si persiste, un 429 corta (es
+   * cupo: insistir no sirve) y un 5xx deja esa licitación de lado y sigue.
    */
   const detallar = async (codigo: string): Promise<"ok" | "fallo" | "cortar"> => {
     for (let intento = 0; ; intento++) {
@@ -195,11 +204,20 @@ export async function ejecutarIngesta(opciones: OpcionesIngesta): Promise<Resume
         resumen.errores++;
         const mensaje = error instanceof Error ? error.message : String(error);
         log(`Error en ${codigo}: ${mensaje}`);
-        const pasajero = error instanceof ErrorApi && (error.status === 429 || error.status >= 500);
-        if (!pasajero) return "fallo";
+        const limite = error instanceof ErrorApi && error.status === 429;
+        const caida = error instanceof ErrorApi && error.status >= 500;
+        if (!limite && !caida) return "fallo";
         if (intento >= reintentos || resumen.consultas >= disponibles) {
-          resumen.cortadaPor = reintentos > 0 ? `${mensaje} tras ${reintentos} reintentos` : mensaje;
-          return "cortar";
+          if (limite || resumen.consultas >= disponibles) {
+            resumen.cortadaPor = reintentos > 0 ? `${mensaje} tras ${reintentos} reintentos` : mensaje;
+            return "cortar";
+          }
+          // La API no entrega este detalle: marcarlo y seguir con el siguiente.
+          // Las publicadas vuelven a la cola a las 24 horas de todos modos.
+          await sql`update licitaciones set detalle_en = ${ahora()}::timestamptz where codigo = ${codigo}`;
+          resumen.saltadas++;
+          log(`${codigo}: la API no entrega su detalle (${mensaje}); se deja de lado.`);
+          return "fallo";
         }
         const espera = esperaReintentoMs * 2 ** intento;
         resumen.esperas++;
