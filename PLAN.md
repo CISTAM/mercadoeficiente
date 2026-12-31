@@ -398,6 +398,18 @@ O sea: **el 429 era de ráfaga y se suelta en cinco segundos**. No es el ticket,
 - A 220 por corrida y ~3,5 corridas al día, las 3.400 pendientes tardan unos cinco días en entrar. Si hace falta acelerar, el techo es el `timeout-minutes: 30` del job: 300 consultas tomaron 19 minutos.
 
 **Lo que quedó al descubierto y se arregla en 5.25.3:** el directorio seguía mostrando "0 abiertas · 6 en total" con 220 detalles adentro, porque la cola los gastó en licitaciones ya cerradas. El orden era `fecha_cierre asc` sobre una base que incluye vencidas, así que el "cierre más próximo" era el pasado más lejano. Ahora van primero las abiertas de verdad.
+**Diagnóstico del 2026-12-31 (`npm run diagnostico-cola`), que descarta la sospecha anterior.** Se sospechaba que el listado de "activas" no traía fecha de cierre y que por eso el criterio del 5.25.3 no distinguía nada. **Es falso:** 4.634 de las 4.651 publicadas tienen fecha de cierre; solo 17 no la tienen. Los números de la base:
+
+```
+total 4.907 · con detalle 463 · sin detalle 4.440
+abiertas de verdad (estado 5 y cierre futuro) 3.417, de ellas 196 con detalle
+por estado: 5 Publicada 4.651 · 6 Cerrada 204 · 8 Adjudicada 25 · 7 Desierta 19 · 15 Revocada 6
+los 15 primeros de la cola: todos estado 5 con cierre 2027-01-04
+```
+
+Así que **el arreglo del 5.25.3 funciona**: la cola pide primero licitaciones abiertas de verdad. Y el "0 abiertas" que se veía en `/organismo` después de la corrida era **caché**: la página tiene `revalidate = 3600` y la versión servida se había generado antes de que entraran las abiertas. Al regenerarse muestra 7, 6, 5, 5, 5. Lección para la próxima: antes de diagnosticar un número del sitio, mirar `Age` y `X-Vercel-Cache` en la respuesta; un `HIT` con `Age` bajo no garantiza que los datos sean posteriores a la última ingesta.
+
+Estado del sitio al cierre del día: sitemap con **1.404 URLs** (633 producto, 463 licitación, 254 organismo, 50 rubro, 3 fijas) contra las 109 de la mañana, directorio con conteos reales y ningún código de organismo pelado.
 
 Queda sin resolver, y conviene vigilarlo: el sitio sigue resolviendo fichas en vivo desde `lib/ficha.ts` con el mismo ticket, así que un rastreador recorriendo las 3.400 licitaciones puede provocar 429 en la ingesta. Mientras los reintentos los absorban, no es urgente.
 

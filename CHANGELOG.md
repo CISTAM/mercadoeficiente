@@ -4,6 +4,12 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.26.1] - 2026-12-31
+
+### Changed
+
+- **`PLAN.md` registra el resultado del diagnóstico y descarta la sospecha que lo motivó.** El listado de "activas" sí trae fecha de cierre (4.634 de 4.651 publicadas), así que el criterio del 5.25.3 funciona: los 15 primeros de la cola son licitaciones abiertas de verdad. El "0 abiertas" de `/organismo` era caché, no datos: la página tiene `revalidate = 3600` y la versión servida se había generado antes de que entraran las abiertas. Queda anotada la lección: antes de diagnosticar un número del sitio, mirar `Age` y `X-Vercel-Cache`.
+
 ## [5.26.0] - 2026-12-31
 
 ### Added
@@ -513,6 +519,7 @@ Cumplimiento de las políticas de AdSense, después de revisar el sitio en produ
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.26.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.26.0...v5.26.1
 [5.26.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.25.3...v5.26.0
 [5.25.3]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.25.2...v5.25.3
 [5.25.2]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.25.1...v5.25.2
