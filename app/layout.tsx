@@ -1,12 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ADSENSE } from "@/components/Anuncios";
 import { BloqueoMenu } from "@/components/BloqueoMenu";
 import { BotonTema } from "@/components/BotonTema";
-import { URL_SITIO } from "@/lib/sitio";
+import { CORREO_CONTACTO, URL_SITIO } from "@/lib/sitio";
 import "./globals.css";
-
-const ADSENSE = "ca-pub-1842499606253396";
 
 export const metadata: Metadata = {
   metadataBase: new URL(URL_SITIO),
@@ -34,7 +33,9 @@ export default function Layout({ children }: { children: ReactNode }) {
     <html lang="es-CL" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: scriptTema }} />
-        <script async src={`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${ADSENSE}`} crossOrigin="anonymous" />
+        {/* El script de AdSense NO va aquí: lo monta cada página con contenido
+            (ver components/Anuncios.tsx), porque en el layout también cargaría
+            en el 404, en la página de error y en /mi-lista mientras carga. */}
       </head>
       <body>
         <BloqueoMenu />
@@ -72,6 +73,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             </p>
             <p>
               © 2026 · <Link href="/acerca-de">Acerca de</Link> · <Link href="/privacidad">Política de Privacidad</Link> ·{" "}
+              <a href={`mailto:${CORREO_CONTACTO}`}>{CORREO_CONTACTO}</a> ·{" "}
               <a href="https://github.com/dannlebeau" target="_blank" rel="noopener">GitHub</a>
             </p>
           </div>

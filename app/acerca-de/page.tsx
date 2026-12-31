@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { Anuncios } from "@/components/Anuncios";
+import { CORREO_CONTACTO } from "@/lib/sitio";
 
 export const metadata: Metadata = {
   title: "Acerca de",
@@ -30,6 +32,13 @@ export default function AcercaDe() {
       <p className="compacto">
         El monto neto y el IVA mostrados son un cálculo referencial (monto estimado / 1,19), no un valor oficial ni vinculante.
       </p>
+      <h2>Contacto</h2>
+      <p>
+        ¿Encontraste un dato equivocado, una licitación que falta o quieres proponer algo? Escríbenos a{" "}
+        <a href={`mailto:${CORREO_CONTACTO}`}>{CORREO_CONTACTO}</a>. Respondemos todo lo que llega, aunque a veces nos
+        tardamos unos días.
+      </p>
+      <Anuncios />
     </section>
   );
 }

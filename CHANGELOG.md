@@ -4,6 +4,24 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.25.0] - 2026-12-31
+
+Cumplimiento de las políticas de AdSense, después de revisar el sitio en producción contra ellas.
+
+### Fixed
+
+- **El script de AdSense cargaba en páginas sin contenido.** Estaba en `app/layout.tsx`, así que viajaba en todas las respuestas, incluidas el 404, la página de error y `/mi-lista` mientras todavía lee el perfil del navegador. Con los Auto ads activados (lo están para este sitio), Google coloca anuncios donde encuentra el script, y su política los prohíbe en pantallas sin contenido. Ahora lo monta cada página que sí tiene contenido, con `components/Anuncios.tsx`. Filtrar por ruta no servía: la URL de un 404 es cualquiera. El `<meta google-adsense-account>` se queda en el layout, porque es lo que verifica el sitio y no muestra nada.
+- **Las páginas de producto decían "Organismo 1667479" en vez del nombre.** `obtenerProducto` buscaba los nombres en `licitaciones`, que solo trae lo vigente de la API, cuando sus agregados vienen del histórico del CSV y esos organismos están en la tabla `organismos` (~1.100). Pasa a usar `nombresDeOrganismos`, que ya consultaba las dos, como hace el resto del sitio.
+- **Todos los `canonical` y las 5.041 URLs del sitemap apuntaban a una redirección.** `URL_SITIO` era `https://www.mercadoeficiente.cl`, pero Vercel sirve el ápice y responde 307 desde `www`. Es la misma lección que la extensión ya tenía escrita en `extension/fondo.js`.
+
+### Added
+
+- **Correo de contacto visible**, en "Acerca de", en la política de privacidad y en el pie de todas las páginas. No había ninguno: solo enlaces a geopolis.cl, y la falta de contacto es causa frecuente de rechazo en la revisión.
+
+### Changed
+
+- **Las páginas `/producto/<unspsc>` sin nombre de producto salen del sitemap y llevan `noindex`.** Eran 5.000 de las 5.041 URLs ofrecidas y se titulan "Cuánto se paga por Producto UNSPSC 30201903", porque el nombre sale de `items` y esa tabla la llena la ingesta por API, que sigue sin ticket. Miles de plantillas con título numérico es contenido de poco valor para un buscador y para AdSense. Las páginas siguen existiendo y respondiendo con sus precios; solo dejan de ofrecerse, y vuelven solas al sitemap en cuanto `items` traiga los nombres, sin tocar código.
+
 ## [5.24.1] - 2026-12-28
 
 ### Fixed
@@ -450,6 +468,7 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.25.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.24.1...v5.25.0
 [5.24.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.24.0...v5.24.1
 [5.24.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.23.0...v5.24.0
 [5.23.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.22.0...v5.23.0

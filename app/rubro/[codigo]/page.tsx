@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Anuncios } from "@/components/Anuncios";
 import { ListaLicitaciones } from "@/components/ListaLicitaciones";
 import { buscar, PATRON_RUBRO } from "@/lib/busqueda";
 import { db, hayBase } from "@/lib/db";
@@ -101,6 +102,7 @@ export default async function PaginaRubro(props: Props) {
       <p className="nota seccion-aparte">
         Fuente: Dirección ChileCompra (API pública de Mercado Público).
       </p>
+      <Anuncios />
     </article>
   );
 }

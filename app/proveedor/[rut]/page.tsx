@@ -12,6 +12,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Anuncios } from "@/components/Anuncios";
 import { ganaElMasBaratoEnElMercado } from "@/lib/competencia";
 import { db, hayBase } from "@/lib/db";
 import { nombresDeOrganismos } from "@/lib/directorio";
@@ -415,6 +416,7 @@ export default async function PaginaProveedor(props: Props) {
         Fuente: Datos Abiertos de la Dirección ChileCompra. El RUT de quien oferta es público: va en el acta de apertura
         de cada licitación.
       </p>
+      <Anuncios />
     </article>
   );
 }

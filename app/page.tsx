@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Anuncios } from "@/components/Anuncios";
 import { ListaLicitaciones } from "@/components/ListaLicitaciones";
 import { buscar, filtrosDesdeUrl, opcionesFiltros, POR_PAGINA, type Filtros, type Resultado } from "@/lib/busqueda";
 import { db, hayBase } from "@/lib/db";
@@ -173,6 +174,7 @@ export default async function Inicio({ searchParams }: Props) {
           <li><strong>Adjudicación:</strong> resolución que asigna el contrato a uno o más proveedores y por qué monto.</li>
         </ul>
       </section>
+      <Anuncios />
     </>
   );
 }

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Anuncios } from "@/components/Anuncios";
 import { db, hayBase } from "@/lib/db";
 import { listarRubros, type ItemDirectorio } from "@/lib/directorio";
 
@@ -53,6 +54,7 @@ export default async function Rubros() {
           ))}
         </ul>
       )}
+      <Anuncios />
     </>
   );
 }
