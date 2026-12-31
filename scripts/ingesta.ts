@@ -1,6 +1,8 @@
 // Corrida de ingesta (la lanza .github/workflows/ingesta.yml cada hora).
 // Uso: DATABASE_URL=... MP_API_TICKET=... npm run ingesta
-// Variables opcionales: INGESTA_PRESUPUESTO (300), INGESTA_LIMITE_DIARIO (8000).
+// Variables opcionales: INGESTA_PRESUPUESTO (300), INGESTA_LIMITE_DIARIO (8000),
+// INGESTA_PAUSA_MS (1000, pausa entre consultas), INGESTA_REINTENTOS (3) e
+// INGESTA_ESPERA_MS (5000, espera tras un 429; se duplica en cada reintento).
 import { cerrarDb, db } from "../lib/db.ts";
 import { ejecutarIngesta } from "../lib/ingesta.ts";
 import { esPrincipal } from "./cli.ts";
@@ -20,6 +22,9 @@ if (esPrincipal(import.meta.url)) {
       ticket,
       presupuesto: Number(process.env.INGESTA_PRESUPUESTO ?? 300),
       limiteDiario: Number(process.env.INGESTA_LIMITE_DIARIO ?? 8000),
+      pausaMs: Number(process.env.INGESTA_PAUSA_MS ?? 1000),
+      reintentos: Number(process.env.INGESTA_REINTENTOS ?? 3),
+      esperaReintentoMs: Number(process.env.INGESTA_ESPERA_MS ?? 5000),
       log: console.log,
     });
     console.log(JSON.stringify(resumen));

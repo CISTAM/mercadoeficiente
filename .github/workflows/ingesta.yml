@@ -11,6 +11,9 @@ on:
       presupuesto:
         description: Consultas máximas en esta corrida
         default: "300"
+      pausa_ms:
+        description: Pausa entre consultas de detalle, en milisegundos
+        default: "1000"
       presupuesto_compra_agil:
         description: Consultas máximas de Compra Ágil en esta corrida
         default: "150"
@@ -32,6 +35,7 @@ jobs:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       MP_API_TICKET: ${{ secrets.MP_API_TICKET }}
       INGESTA_PRESUPUESTO: ${{ inputs.presupuesto || '300' }}
+      INGESTA_PAUSA_MS: ${{ inputs.pausa_ms || '1000' }}
     steps:
       - name: Revisar secretos
         id: secretos
