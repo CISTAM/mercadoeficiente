@@ -100,7 +100,30 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
     assert.equal(r.cortadaPor, "límite diario alcanzado");
   });
 
-  test("un 429 de la API corta la corrida y no sigue gastando cuota", async () => {
+  test("un 429 pasajero no corta la corrida: espera, reintenta y sigue", async () => {
+    await sql`update licitaciones set detalle_en = null`;
+    let n = 0;
+    fallo = null;
+    // Solo falla el primer detalle; el reintento del mismo código ya pasa.
+    const apiPasajera = apiFalsa({
+      listado: () => listado,
+      detalles: () => datos,
+      fallarCon: () => (++n === 2 ? 429 : null),
+    });
+    const r = await ejecutarIngesta({
+      sql,
+      ticket,
+      fetch: apiPasajera.fetch,
+      pausaMs: 0,
+      esperaReintentoMs: 0,
+    });
+    assert.equal(r.cortadaPor, null, "un 429 suelto no debe cortar");
+    assert.equal(r.esperas, 1);
+    assert.equal(r.errores, 1);
+    assert.equal(r.detalladas, 3, "las tres se detallan igual");
+  });
+
+  test("un 429 que persiste corta la corrida tras agotar los reintentos", async () => {
     await sql`update licitaciones set detalle_en = null`;
     let n = 0;
     fallo = null;
@@ -109,8 +132,18 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
       detalles: () => datos,
       fallarCon: () => (++n > 1 ? 429 : null),
     });
-    const r = await ejecutarIngesta({ sql, ticket, fetch: api429.fetch, pausaMs: 0 });
-    assert.equal(r.consultas, 2);
+    const r = await ejecutarIngesta({
+      sql,
+      ticket,
+      fetch: api429.fetch,
+      pausaMs: 0,
+      reintentos: 2,
+      esperaReintentoMs: 0,
+    });
+    // 1 listado + el primer intento + 2 reintentos, todos del mismo código.
+    assert.equal(r.consultas, 4);
+    assert.equal(r.esperas, 2);
+    assert.equal(r.detalladas, 0);
     assert.match(r.cortadaPor ?? "", /429/);
     await ejecutarIngesta(opciones());
   });

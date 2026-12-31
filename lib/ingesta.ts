@@ -7,6 +7,11 @@
 //   2. Pide el detalle de las pendientes por prioridad (nunca detalladas y
 //      cierre más próximo primero), sin pasar el presupuesto de la corrida
 //      ni el límite diario registrado en `consultas_api`.
+//
+// La API también limita por ráfaga, no solo por día: responde 429 mucho antes
+// de las 10.000 consultas si se le pide muy seguido, y el sitio comparte ese
+// cupo cuando resuelve una ficha en vivo. Por eso un 429 no corta la corrida:
+// espera y reintenta el mismo código, duplicando la espera.
 import type { Sql } from "./db.ts";
 import { diaChile } from "./fechas.ts";
 import {
@@ -30,6 +35,10 @@ export type OpcionesIngesta = {
   pausaMs?: number;
   /** Errores seguidos tras los que se corta la corrida. */
   maxErroresSeguidos?: number;
+  /** Reintentos del mismo código ante un 429 o una caída, antes de cortar. */
+  reintentos?: number;
+  /** Espera tras el primer 429; se duplica en cada reintento. */
+  esperaReintentoMs?: number;
   ahora?: () => Date;
   log?: (mensaje: string) => void;
 };
@@ -40,6 +49,8 @@ export type ResumenIngesta = {
   nuevas: number;
   detalladas: number;
   errores: number;
+  /** Veces que esperó y reintentó tras un 429 o una caída. */
+  esperas: number;
   cortadaPor: string | null;
 };
 
@@ -135,12 +146,22 @@ export async function ejecutarIngesta(opciones: OpcionesIngesta): Promise<Resume
     ticket,
     presupuesto = 300,
     limiteDiario = 8000,
-    pausaMs = 400,
+    pausaMs = 1000,
     maxErroresSeguidos = 5,
+    reintentos = 3,
+    esperaReintentoMs = 5000,
   } = opciones;
   const ahora = opciones.ahora ?? (() => new Date());
   const log = opciones.log ?? (() => {});
-  const resumen: ResumenIngesta = { consultas: 0, enListado: 0, nuevas: 0, detalladas: 0, errores: 0, cortadaPor: null };
+  const resumen: ResumenIngesta = {
+    consultas: 0,
+    enListado: 0,
+    nuevas: 0,
+    detalladas: 0,
+    errores: 0,
+    esperas: 0,
+    cortadaPor: null,
+  };
 
   const inicio = ahora();
   const disponibles = Math.min(presupuesto, limiteDiario - (await consultasUsadasHoy(sql, inicio)));
@@ -152,6 +173,40 @@ export async function ejecutarIngesta(opciones: OpcionesIngesta): Promise<Resume
   const consultar = async (parametros: { codigo?: string; estado?: string }) => {
     resumen.consultas++;
     return consultarLicitaciones(parametros, { ticket, fetch: opciones.fetch });
+  };
+
+  /**
+   * Pide y guarda un detalle. Ante un 429 o un 5xx espera y reintenta el mismo
+   * código: el límite por ráfaga se suelta solo, y cortar la corrida entera
+   * dejaba sin usar casi todo el presupuesto. Solo corta si persiste.
+   */
+  const detallar = async (codigo: string): Promise<"ok" | "fallo" | "cortar"> => {
+    for (let intento = 0; ; intento++) {
+      try {
+        const [detalle] = await consultar({ codigo });
+        if (detalle && (await guardarDetalle(sql, detalle, ahora()))) {
+          resumen.detalladas++;
+        } else {
+          // La API no devolvió nada útil: no reintentar en cada corrida.
+          await sql`update licitaciones set detalle_en = ${ahora()}::timestamptz where codigo = ${codigo}`;
+        }
+        return "ok";
+      } catch (error) {
+        resumen.errores++;
+        const mensaje = error instanceof Error ? error.message : String(error);
+        log(`Error en ${codigo}: ${mensaje}`);
+        const pasajero = error instanceof ErrorApi && (error.status === 429 || error.status >= 500);
+        if (!pasajero) return "fallo";
+        if (intento >= reintentos || resumen.consultas >= disponibles) {
+          resumen.cortadaPor = reintentos > 0 ? `${mensaje} tras ${reintentos} reintentos` : mensaje;
+          return "cortar";
+        }
+        const espera = esperaReintentoMs * 2 ** intento;
+        resumen.esperas++;
+        log(`${mensaje}: espera ${espera} ms y reintenta ${codigo}.`);
+        await esperar(espera);
+      }
+    }
   };
 
   try {
@@ -171,29 +226,12 @@ export async function ejecutarIngesta(opciones: OpcionesIngesta): Promise<Resume
     for (const { codigo } of pendientes) {
       if (resumen.consultas >= disponibles) break;
       if (resumen.consultas > 1 && pausaMs > 0) await esperar(pausaMs);
-      try {
-        const [detalle] = await consultar({ codigo });
-        if (detalle && (await guardarDetalle(sql, detalle, ahora()))) {
-          resumen.detalladas++;
-        } else {
-          // La API no devolvió nada útil: no reintentar en cada corrida.
-          await sql`update licitaciones set detalle_en = ${ahora()}::timestamptz where codigo = ${codigo}`;
-        }
-        seguidos = 0;
-      } catch (error) {
-        resumen.errores++;
-        seguidos++;
-        const mensaje = error instanceof Error ? error.message : String(error);
-        log(`Error en ${codigo}: ${mensaje}`);
-        // Límite o caída de la API: cortar en vez de seguir gastando cuota.
-        if (error instanceof ErrorApi && (error.status === 429 || error.status >= 500)) {
-          resumen.cortadaPor = mensaje;
-          break;
-        }
-        if (seguidos >= maxErroresSeguidos) {
-          resumen.cortadaPor = `${seguidos} errores seguidos`;
-          break;
-        }
+      const veredicto = await detallar(codigo);
+      if (veredicto === "cortar") break;
+      seguidos = veredicto === "fallo" ? seguidos + 1 : 0;
+      if (seguidos >= maxErroresSeguidos) {
+        resumen.cortadaPor = `${seguidos} errores seguidos`;
+        break;
       }
     }
   } finally {

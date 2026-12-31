@@ -357,7 +357,37 @@ El sustento del proyecto son los anuncios, así que el sitio tiene que pasar la 
 **Pendiente, y nada de esto es código:**
 
 1. **Mensaje de consentimiento (CMP).** No hay ninguno. Google exige un CMP certificado para el tráfico del EEE y Reino Unido; el suyo propio es gratis y se activa en AdSense → Privacidad y mensajería. Es requisito del programa aunque el tráfico sea casi todo chileno.
-2. **`MP_API_TICKET`.** Es lo que llena `licitaciones` e `items`, o sea las licitaciones abiertas y los nombres de producto. Hoy `/organismo` y `/rubro` muestran "0 abiertas" en todas sus filas y el sitemap ofrece 14 licitaciones: un buscador de licitaciones sin licitaciones abiertas se rechaza por contenido insuficiente. Es el mismo ticket que ya estaba pendiente por otras razones.
+2. **Licitaciones abiertas circulando.** Un buscador de licitaciones sin licitaciones abiertas se rechaza por contenido insuficiente, y hoy `/organismo` y `/rubro` muestran "0 abiertas" en todas sus filas. El ticket ya está puesto y funciona desde el 2026-12-27: lo que faltaba era el 429 que mataba cada corrida de ingesta, diagnosticado en la sección 8 y arreglado en 5.25.1. **No apretar "Solicitar revisión" hasta que el directorio muestre números distintos de cero.**
 3. **Nombres de producto.** Con el ticket entran solos por `items`. La otra salida, si el ticket se demora, es incorporar un catálogo UNSPSC en español; el CSV masivo no trae el nombre, solo `CodigoProductoONU` (ver 4.6, "Lo que trae el CSV").
 
 Mientras 2 y 3 no estén, el sitio ofrece a los buscadores 41 URLs en vez de 5.041. Es a propósito: pocas páginas con contenido real valen más en la revisión que miles de plantillas numeradas.
+
+---
+
+## 8. El 429 de la API de licitaciones (diagnóstico del 2026-12-31)
+
+El ticket está puesto desde el 2026-12-27 y funciona en los dos lados: en GitHub Actions y en Vercel. Lo que faltaba no era el ticket; era que **cada corrida moría al primer 429** habiendo gastado 3 a 9 consultas de las 300 que tenía.
+
+**Lo verificado:**
+
+- Las ocho últimas corridas terminan igual, a toda hora (01:57, 04:40, 06:37, 09:26, 13:37, 17:43, 21:16, 23:41 UTC): entre 1 y 7 detalles y `"cortadaPor":"Mercado Público respondió 429"`. Unas 15 a 20 consultas al día contra una cuota documentada de 10.000: **no es la cuota diaria**.
+- Compra Ágil, en la misma corrida y con la misma pausa de 400 ms, hace sus 150 consultas con cero errores. El 429 es del endpoint de licitaciones.
+- El cron `17 * * * *` **no corre cada hora**: las corridas van separadas por 4 a 8 horas, unas 3,5 al día. GitHub descarta eventos `schedule` en repos con poca actividad. No hay nada que arreglar ahí; se compensa con corridas más productivas.
+- `guardarListado` guarda 3.410 licitaciones activas, pero solo nombre, estado y fecha de cierre. El organismo, la región, el monto y los ítems vienen del detalle: por eso `/organismo` muestra "0 abiertas" en todas sus filas con el listado completo en la base.
+- El sitio compite por el mismo cupo: la ficha `1509-79-LE26` se pinta completa sin estar en la base, o sea que `lib/ficha.ts` la trajo en vivo desde Vercel con el mismo ticket. Son 3.385 licitaciones sin detalle guardado, cada una capaz de disparar una llamada cuando un rastreador la visita.
+
+**Arreglado en 5.25.1:** un 429 o un 5xx ya no corta la corrida: espera y reintenta el mismo código duplicando la espera (5 s, 10 s, 20 s), y solo corta si persiste. La pausa sube a 1 s, y la pausa, los reintentos y la espera son configurables por variable de entorno e input del workflow, para medir sin tocar código.
+
+**Qué medir en la próxima corrida a mano:** si llega a las 300 consultas, el límite era de ráfaga y queda resuelto. Si vuelve a morir con `esperas` agotadas, el cupo es del ticket y hay que pedirle uno con más holgura a ChileCompra. El número que lo dice es `esperas` en el resumen.
+
+**Si resulta ser el ticket**, el paso siguiente es dejar de llamar en vivo desde el sitio (`lib/ficha.ts`) y servir solo lo guardado, para que la ingesta no compita con los rastreadores.
+
+---
+
+## 9. Licitaciones atingentes a mi RUT (pedido del 2026-12-31)
+
+Lo que el dueño quiere usar del sitio: **poner su RUT, de empresa o personal, y ver solo las licitaciones que le aplican**, sin tener que mirar servicios médicos u otros rubros ajenos. Es el mismo problema que resuelven los buscadores de pago, y es la razón de ser del panel de la Fase 6.
+
+Depende por completo de que haya detalles en la base: el rubro de una licitación sale de sus ítems (`items.codigo_producto`, UNSPSC) y el historial de un RUT sale de los agregados y de `compras_ganadas`. Por eso va después del 429, no antes.
+
+Primera versión, sin cuentas ni correo: una página donde se pega un RUT, se leen de los agregados los rubros en que ese RUT ha ofertado o ganado, y con esos rubros se filtran las licitaciones abiertas. El RUT vive en `localStorage`, como `/mi-lista`.

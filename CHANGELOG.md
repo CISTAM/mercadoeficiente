@@ -4,6 +4,23 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.25.1] - 2026-12-31
+
+La ingesta de licitaciones se cortaba al primer 429 y entraban 2 o 3 detalles por corrida.
+
+### Fixed
+
+- **Un 429 mataba la corrida entera.** La API de Mercado Público no limita solo por día (10.000 consultas por ticket): también por ráfaga, y responde 429 habiendo gastado tres consultas. Las últimas ocho corridas murieron así, a cualquier hora, con 1 a 7 detalles cada una y el 98% del presupuesto sin usar. Ahora un 429 o un 5xx espera y reintenta el mismo código, duplicando la espera (5 s, 10 s, 20 s), y solo corta si persiste tras los reintentos. Era el motivo de que el directorio mostrara "0 abiertas" en todas las filas: el listado guarda 3.410 licitaciones activas, pero el organismo, la región y el monto solo vienen del detalle.
+
+### Changed
+
+- **La pausa entre consultas sube de 400 ms a 1 s**, el ritmo que la API aguanta según quienes la usan. A 2,5 consultas por segundo el 429 llegaba enseguida; 300 consultas a 1 s son 5 minutos de corrida, dentro de los 30 del job.
+
+### Added
+
+- **`INGESTA_PAUSA_MS`, `INGESTA_REINTENTOS` e `INGESTA_ESPERA_MS`**, y el input `pausa_ms` en el workflow, para medir hasta dónde llega la API sin cambiar código ni esperar al cron.
+- **`esperas` en el resumen de la corrida**: cuántas veces tuvo que esperar por un 429. Es el número que dice si el ritmo está bien elegido.
+
 ## [5.25.0] - 2026-12-31
 
 Cumplimiento de las políticas de AdSense, después de revisar el sitio en producción contra ellas.
@@ -468,6 +485,7 @@ Cumplimiento de las políticas de AdSense, después de revisar el sitio en produ
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.25.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.25.0...v5.25.1
 [5.25.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.24.1...v5.25.0
 [5.24.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.24.0...v5.24.1
 [5.24.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.23.0...v5.24.0
