@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Anuncios } from "@/components/Anuncios";
 import { db, hayBase } from "@/lib/db";
 import { formatearMonto } from "@/lib/montos";
 import { MINIMO_OBSERVACIONES, obtenerProducto, type FichaProducto } from "@/lib/producto";
@@ -29,6 +30,11 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
     title: `Cuánto se paga por ${titulo(p)}`,
     description: `Precio unitario ofertado por ${titulo(p)} en licitaciones de Mercado Público, por organismo y mes, con el número de ofertas de cada dato.`,
     alternates: { canonical: `/producto/${encodeURIComponent(p.codigo)}` },
+    // Sin nombre de producto, el título es el código pelado y la página queda
+    // igual a otras miles: es contenido de poco valor para un buscador y para
+    // AdSense. La página sigue sirviendo a quien llega a ella; solo deja de
+    // ofrecerse. Vuelve sola al indexarse cuando `items` traiga el nombre.
+    ...(p.nombre ? {} : { robots: { index: false, follow: true } }),
   };
 }
 
@@ -100,6 +106,7 @@ export default async function PaginaProducto(props: Props) {
         Fuente: Datos Abiertos de la Dirección ChileCompra. Los montos de la fuente a veces vienen redondeados a dos o
         tres cifras. Las compras de Compra Ágil se suman en otra entrega.
       </p>
+      <Anuncios />
     </article>
   );
 }

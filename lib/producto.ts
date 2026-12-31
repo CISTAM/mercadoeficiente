@@ -7,6 +7,7 @@
 // muestra cada grupo (mes x organismo) con su propio n y no inventa un total.
 import { agregadosDeProducto, type FilaAgregado } from "./agregadosLicitaciones.ts";
 import type { Sql } from "./db.ts";
+import { nombresDeOrganismos } from "./directorio.ts";
 
 export const MINIMO_OBSERVACIONES = 5;
 export const PATRON_PRODUCTO = /^\d{8}$/;
@@ -35,11 +36,11 @@ export async function obtenerProducto(sql: Sql, codigo: string, limite = 100): P
   if (visibles.length === 0) return null;
   const filas = visibles.slice(0, limite);
   const codigos = [...new Set(filas.map((f) => f.organismo))];
-  const nombres = await sql<{ codigo: string; nombre: string }[]>`
-    select organismo_codigo as codigo, mode() within group (order by organismo_nombre) as nombre
-    from licitaciones where organismo_codigo in ${sql(codigos)} and organismo_nombre is not null
-    group by organismo_codigo`;
-  const porCodigo = new Map(nombres.map((n) => [n.codigo, n.nombre]));
+  // `nombresDeOrganismos` y no una consulta a `licitaciones`: los agregados son
+  // del histórico del CSV, así que sus organismos están en la tabla
+  // `organismos` (~1.100) y casi nunca en `licitaciones`, que solo tiene lo
+  // vigente de la API. Buscando solo ahí la página mostraba "Organismo 1667479".
+  const porCodigo = await nombresDeOrganismos(sql, codigos);
   const [p] = await sql<{ nombre: string | null }[]>`
     select mode() within group (order by nombre_producto) as nombre
     from items where codigo_producto = ${codigo} and nombre_producto is not null`;
@@ -51,11 +52,24 @@ export async function obtenerProducto(sql: Sql, codigo: string, limite = 100): P
   };
 }
 
-/** Productos con al menos un grupo publicable, para el sitemap. */
+/**
+ * Productos con al menos un grupo publicable **y con nombre**, para el sitemap.
+ *
+ * El nombre sale de `items`, que llena la ingesta por API. Sin él la página se
+ * titula "Producto UNSPSC 30201903" y es una plantilla más entre miles: ofrecer
+ * 5.000 así es justo lo que un buscador llama contenido de poco valor. Las
+ * páginas siguen existiendo y respondiendo; `generateMetadata` les pone
+ * `noindex` mientras no tengan nombre. En cuanto `items` traiga el nombre,
+ * entran solas al sitemap sin tocar código.
+ */
 export async function codigosProductos(sql: Sql, limite = 5000): Promise<string[]> {
   const filas = await sql<{ producto: string }[]>`
-    select producto from agregados_licitaciones
-    group by producto having max(ofertas) >= ${MINIMO_OBSERVACIONES}
-    order by sum(ofertas) desc limit ${limite}`;
+    select a.producto from agregados_licitaciones a
+    where exists (
+      select 1 from items i
+      where i.codigo_producto = a.producto and i.nombre_producto is not null
+    )
+    group by a.producto having max(a.ofertas) >= ${MINIMO_OBSERVACIONES}
+    order by sum(a.ofertas) desc limit ${limite}`;
   return filas.map((f) => f.producto);
 }

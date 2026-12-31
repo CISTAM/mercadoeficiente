@@ -345,3 +345,19 @@ Dentro de la Fase 6, **los pasos 1 a 6 no necesitan ticket**: el lector de Datos
 Después de la Fase 6 viene la **Fase 7**, que es la réplica sin cuenta de `oferente.cl/oportunidades`: su contrato completo quedó verificado el 2026-12-27 desde `https://api.oferente.cl/openapi.json`, así que no hay nada que adivinar. Se apoya entera en los agregados de la Fase 6, por lo que no tiene sentido empezarla antes de que haya datos circulando.
 
 **El bloqueo sigue siendo uno solo y no es técnico:** el repo no tiene ningún secreto, así que la ingesta horaria corre y se salta sola, y la carga histórica nunca ha corrido. Con `DATABASE_URL` de Supabase puesta como secreto del repo y como variable en Vercel se desbloquea todo lo que no necesita ticket, en los servidores de GitHub y sin escribir nada en el equipo del dueño.
+
+---
+
+## 7. Cumplimiento de AdSense (revisión del 2026-12-31)
+
+El sustento del proyecto son los anuncios, así que el sitio tiene que pasar la revisión de AdSense, no solo mostrar el script. Revisado contra producción: la cuenta es `pub-1842499606253396`, `ads.txt` está bien y coincide, los **Auto ads están ACTIVADOS** para `mercadoeficiente.cl` (por eso no hace falta ninguna unidad `<ins>`) y la optimización automática, desactivada, que no influye.
+
+**Hecho en 5.25.0** (ver `CHANGELOG.md`): el script fuera del layout global, los nombres de organismo en `/producto`, el correo de contacto, el dominio canónico sin `www` y el `noindex` de las páginas de producto sin nombre.
+
+**Pendiente, y nada de esto es código:**
+
+1. **Mensaje de consentimiento (CMP).** No hay ninguno. Google exige un CMP certificado para el tráfico del EEE y Reino Unido; el suyo propio es gratis y se activa en AdSense → Privacidad y mensajería. Es requisito del programa aunque el tráfico sea casi todo chileno.
+2. **`MP_API_TICKET`.** Es lo que llena `licitaciones` e `items`, o sea las licitaciones abiertas y los nombres de producto. Hoy `/organismo` y `/rubro` muestran "0 abiertas" en todas sus filas y el sitemap ofrece 14 licitaciones: un buscador de licitaciones sin licitaciones abiertas se rechaza por contenido insuficiente. Es el mismo ticket que ya estaba pendiente por otras razones.
+3. **Nombres de producto.** Con el ticket entran solos por `items`. La otra salida, si el ticket se demora, es incorporar un catálogo UNSPSC en español; el CSV masivo no trae el nombre, solo `CodigoProductoONU` (ver 4.6, "Lo que trae el CSV").
+
+Mientras 2 y 3 no estén, el sitio ofrece a los buscadores 41 URLs en vez de 5.041. Es a propósito: pocas páginas con contenido real valen más en la revisión que miles de plantillas numeradas.

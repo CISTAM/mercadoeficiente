@@ -6,6 +6,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Anuncios } from "@/components/Anuncios";
 import { normalizarRut } from "@/lib/perfil";
 
 export const metadata: Metadata = {
@@ -82,6 +83,7 @@ export default async function Proveedores(props: Props) {
           Acá no se guarda ninguna búsqueda ni hace falta identificarse.
         </p>
       </section>
+      <Anuncios />
     </>
   );
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Anuncios } from "@/components/Anuncios";
 import { ComoSeGana } from "@/components/ComoSeGana";
 import { Cronometro } from "@/components/Cronometro";
 import { RecordatorioIcs } from "@/components/RecordatorioIcs";
@@ -257,6 +258,7 @@ export default async function FichaLicitacion(props: Props) {
           </p>
         </aside>
       </div>
+      <Anuncios />
     </article>
   );
 }

@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { Anuncios } from "@/components/Anuncios";
+import { CORREO_CONTACTO } from "@/lib/sitio";
 
 export const metadata: Metadata = {
   title: "Política de Privacidad",
@@ -52,9 +54,11 @@ export default function Privacidad() {
 
       <h2>Contacto</h2>
       <p className="compacto">
-        Para consultas sobre esta política o tus datos, contáctanos a través de{" "}
+        Para consultas sobre esta política o tus datos, escríbenos a{" "}
+        <a href={`mailto:${CORREO_CONTACTO}`}>{CORREO_CONTACTO}</a> o contáctanos a través de{" "}
         <a href="https://www.geopolis.cl" target="_blank" rel="noopener">Geopolis Consultores</a>.
       </p>
+      <Anuncios />
     </section>
   );
 }

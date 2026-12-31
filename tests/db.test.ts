@@ -295,14 +295,38 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
     };
     await procesarMes(sql, tabla("55555501", 7), 2026, 3);
     await procesarMes(sql, tabla("55555502", 3), 2026, 4); // otro mes: cada mes se reemplaza entero
+    await procesarMes(sql, tabla("55555503", 7), 2026, 5); // publicable, pero sin nombre en `items`
+    // El nombre del organismo vive en `organismos` (lo deja la carga histórica)
+    // y NO en `licitaciones`, que solo trae lo vigente de la API. La página
+    // tiene que encontrarlo igual: antes buscaba solo en `licitaciones` y
+    // mostraba "Organismo ORG9".
+    await sql`insert into organismos (codigo, nombre) values ('ORG9', 'MUNICIPALIDAD DE PRUEBA')
+              on conflict (codigo) do update set nombre = excluded.nombre`;
+    // Solo 55555501 tiene nombre de producto: lo deja la ingesta por API.
+    await sql`
+      insert into licitaciones (codigo, nombre, codigo_estado, estado, visto_en_listado)
+      values ('2-2-LE26', 'Licitación de prueba', 5, 'Publicada', now())
+      on conflict (codigo) do nothing`;
+    await sql`
+      insert into items (codigo_licitacion, correlativo, codigo_producto, nombre_producto, cantidad, unidad)
+      values ('2-2-LE26', 1, '55555501', 'Resmas de papel', 10, 'Caja')`;
+
     const p = await obtenerProducto(sql, "55555501");
     assert.equal(p?.filas.length, 1);
     assert.equal(p?.filas[0].ofertas, 7);
     assert.equal(p?.filas[0].precioMediana, 103);
+    assert.equal(p?.nombre, "Resmas de papel");
+    assert.equal(p?.filas[0].organismoNombre, "MUNICIPALIDAD DE PRUEBA", "el nombre sale de `organismos`");
     assert.equal(await obtenerProducto(sql, "55555502"), null, "3 ofertas no se publican");
     assert.equal(await obtenerProducto(sql, "no-es-codigo"), null);
+
+    // Sin nombre, la página existe pero no se ofrece: su título sería el código
+    // pelado, y miles así son contenido de poco valor (ver PLAN.md, sección 7).
+    assert.ok(await obtenerProducto(sql, "55555503"), "sin nombre la página igual responde");
     const codigos = await codigosProductos(sql);
-    assert.ok(codigos.includes("55555501") && !codigos.includes("55555502"));
+    assert.ok(codigos.includes("55555501"), "con nombre entra al sitemap");
+    assert.ok(!codigos.includes("55555503"), "sin nombre no entra al sitemap");
+    assert.ok(!codigos.includes("55555502"), "con pocas ofertas no entra al sitemap");
   });
 
   test("panel: trae un precio por producto, prefiere el mismo organismo y no publica con menos de 5 ofertas", async () => {
