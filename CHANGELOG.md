@@ -4,6 +4,15 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.25.3] - 2026-12-31
+
+La ingesta ya entra 220 detalles por corrida, pero los estaba gastando en licitaciones ya cerradas.
+
+### Fixed
+
+- **La cola de detalles pedía primero lo ya cerrado.** El orden era `fecha_cierre asc`, que con licitaciones vencidas en la base significa el pasado más lejano: la corrida de 300 consultas detalló 220 licitaciones y el directorio siguió mostrando "0 abiertas · 6 en total". El comentario decía "cierre más próximo primero", que era la intención, pero sin descartar las vencidas el más próximo es el que cerró hace más tiempo. Ahora van primero las que el sitio puede mostrar como abiertas (`codigo_estado = 5` y cierre en el futuro) y después el resto. El estado y la fecha de cierre vienen del listado, así que se puede priorizar sin tener el detalle.
+- **El resumen culpaba a la API cuando el que se acababa era el presupuesto.** Una corrida que gastaba sus 300 consultas terminaba con `"cortadaPor":"Mercado Público respondió 429 tras 3 reintentos"` si el presupuesto se agotaba durante una espera. Ahora dice `presupuesto agotado`, que es lo que pasó.
+
 ## [5.25.2] - 2026-12-31
 
 Medido en producción lo de 5.25.1: el 429 era de ráfaga y se arregló, pero apareció otra causa de corte.
@@ -498,6 +507,7 @@ Cumplimiento de las políticas de AdSense, después de revisar el sitio en produ
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.25.3]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.25.2...v5.25.3
 [5.25.2]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.25.1...v5.25.2
 [5.25.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.25.0...v5.25.1
 [5.25.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.24.1...v5.25.0

@@ -51,15 +51,18 @@ describe("base de datos", { skip: hayBase ? false : "sin DATABASE_URL (en local)
   const api = apiFalsa({ listado: () => listado, detalles: () => datos, fallarCon: () => fallo });
   const opciones = () => ({ sql, ticket, fetch: api.fetch, pausaMs: 0 });
 
-  test("presupuesto: con 2 consultas solo pide 1 detalle (el de cierre más próximo)", async () => {
+  test("presupuesto: con 2 consultas pide 1 detalle, el de la abierta que cierra antes", async () => {
     const r = await ejecutarIngesta({ ...opciones(), presupuesto: 2 });
     assert.equal(r.consultas, 2);
     assert.equal(r.nuevas, 3);
     assert.equal(r.detalladas, 1);
     const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from licitaciones where detalle is not null`;
     assert.equal(n, 1);
-    // El listado trae la cerrada con cierre hace 2 días: es la de cierre más próximo.
-    assert.ok(await obtenerLicitacion(sql, "3333-5-L126").then((l) => l?.detalle));
+    // Con el presupuesto justo se gasta en lo único que el sitio puede mostrar
+    // como abierto: cierra en 7 días. La cerrada hace 2 queda para después,
+    // aunque su fecha de cierre sea la más próxima en términos absolutos.
+    assert.ok(await obtenerLicitacion(sql, "1234-56-LE26").then((l) => l?.detalle));
+    assert.ok(!(await obtenerLicitacion(sql, "3333-5-L126").then((l) => l?.detalle)));
   });
 
   test("segunda corrida completa los detalles sin duplicar filas", async () => {

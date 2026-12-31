@@ -385,6 +385,19 @@ El ticket está puesto desde el 2026-12-27 y funciona en los dos lados: en GitHu
 - `643-57-LE26` dio **500 en los cuatro intentos** y cortó la corrida.
 
 O sea: **el 429 era de ráfaga y se suelta en cinco segundos**. No es el ticket, no es la cuota diaria y no hace falta pedirle nada a ChileCompra. Lo que cortaba ahora era otra cosa: hay licitaciones cuyo detalle la API no entrega nunca, y como la cola pide primero las que no tienen detalle, una sola bastaba para bloquear todas las corridas. Arreglado en 5.25.2: un 5xx que persiste marca esa licitación y la corrida sigue.
+**Corrida completa del 2026-12-31, con los dos arreglos puestos** (pausa 1 s, presupuesto 300, 19 minutos):
+
+```
+{"consultas":300,"enListado":3431,"nuevas":8,"detalladas":220,"errores":79,"esperas":69,"saltadas":9}
+```
+
+**220 detalles en una corrida, contra 2 o 3 antes.** Gastó el presupuesto completo sin que nada la cortara. Lo que revela el detalle de esos números:
+
+- **43 de las 300 consultas dieron 429** aun a 1 por segundo (un 14 %), y los reintentos los absorbieron todos. O sea: el 429 a este ritmo es normal y tolerable, no una señal de que algo esté mal.
+- **9 licitaciones responden 500 siempre** (`1431841-88-LE26`, `5363-4-LE26`, `796290-15-LE26`, `582-18-LE26`, `643-56-LE26`, `643-57-LE26`, `3392-13-LE26` y dos más). Es un defecto de la API, no del sitio.
+- A 220 por corrida y ~3,5 corridas al día, las 3.400 pendientes tardan unos cinco días en entrar. Si hace falta acelerar, el techo es el `timeout-minutes: 30` del job: 300 consultas tomaron 19 minutos.
+
+**Lo que quedó al descubierto y se arregla en 5.25.3:** el directorio seguía mostrando "0 abiertas · 6 en total" con 220 detalles adentro, porque la cola los gastó en licitaciones ya cerradas. El orden era `fecha_cierre asc` sobre una base que incluye vencidas, así que el "cierre más próximo" era el pasado más lejano. Ahora van primero las abiertas de verdad.
 
 Queda sin resolver, y conviene vigilarlo: el sitio sigue resolviendo fichas en vivo desde `lib/ficha.ts` con el mismo ticket, así que un rastreador recorriendo las 3.400 licitaciones puede provocar 429 en la ingesta. Mientras los reintentos los absorban, no es urgente.
 
