@@ -4,6 +4,12 @@ Todos los cambios relevantes de este proyecto se documentan en este archivo.
 
 El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) y el proyecto usa [SemVer](https://semver.org/lang/es/).
 
+## [5.26.0] - 2026-12-31
+
+### Added
+
+- **`npm run diagnostico-cola` y el workflow `Diagnóstico`**, para mirar desde GitHub Actions qué tiene la base y qué elige la cola de detalles. Solo lee. Nace de que la ingesta pasó a traer 211 detalles por corrida y el directorio siguió mostrando "0 abiertas": las licitaciones con detalle guardado están todas cerradas o adjudicadas, y las que el buscador muestra como abiertas no tienen detalle (sus organismos responden "No encontramos"). La sospecha a confirmar es que el listado de "activas" marca como publicadas licitaciones ya cerradas y no trae su fecha de cierre, con lo que el criterio que prioriza las abiertas no distingue nada. El script cuenta las abiertas de verdad (con fecha y futura) frente a las que lo parecen por tener la fecha nula, desglosa los estados y muestra los 15 primeros de la cola en su orden real.
+
 ## [5.25.3] - 2026-12-31
 
 La ingesta ya entra 220 detalles por corrida, pero los estaba gastando en licitaciones ya cerradas.
@@ -507,6 +513,7 @@ Cumplimiento de las políticas de AdSense, después de revisar el sitio en produ
 - `PLAN.md`: análisis de la competencia (6 plataformas de licitaciones), diagnóstico del sitio actual y hoja de ruta por fases para convertir Mercado Eficiente en una plataforma gratuita.
 - `CHANGELOG.md`.
 
+[5.26.0]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.25.3...v5.26.0
 [5.25.3]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.25.2...v5.25.3
 [5.25.2]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.25.1...v5.25.2
 [5.25.1]: https://github.com/dannlebeau/mercadoeficiente/compare/v5.25.0...v5.25.1

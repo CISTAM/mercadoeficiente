@@ -1,6 +1,6 @@
 {
   "name": "mercadoeficiente",
-  "version": "5.25.3",
+  "version": "5.26.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -16,7 +16,8 @@
     "ingesta": "node --experimental-strip-types scripts/ingesta.ts",
     "ingesta-compra-agil": "node --experimental-strip-types scripts/ingestaCompraAgil.ts",
     "carga-historica": "node --experimental-strip-types scripts/cargaHistorica.ts",
-    "diagnostico-columnas": "node --experimental-strip-types scripts/diagnosticoColumnas.ts"
+    "diagnostico-columnas": "node --experimental-strip-types scripts/diagnosticoColumnas.ts",
+    "diagnostico-cola": "node --experimental-strip-types scripts/diagnosticoCola.ts"
   },
   "dependencies": {
     "next": "16.4.6",
